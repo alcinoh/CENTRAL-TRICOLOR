@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CENTRAL TRICOLOR</string>
+    <string name="title_activity_main">CENTRAL TRICOLOR</string>
+    <string name="package_name">br.com.centraltricolor.app</string>
+    <string name="custom_url_scheme">centraltricolor</string>
+</resources>

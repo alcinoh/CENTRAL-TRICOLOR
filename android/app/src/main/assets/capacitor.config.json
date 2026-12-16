@@ -1,0 +1,23 @@
+{
+	"appId": "br.com.centraltricolor.app",
+	"appName": "CENTRAL TRICOLOR",
+	"webDir": "dist",
+	"backgroundColor": "#09090B",
+	"server": {
+		"androidScheme": "https",
+		"cleartext": false
+	},
+	"android": {
+		"allowMixedContent": false,
+		"backgroundColor": "#09090B",
+		"captureInput": true,
+		"webContentsDebuggingEnabled": false
+	},
+	"plugins": {
+		"StatusBar": {
+			"overlaysWebView": false,
+			"style": "DARK",
+			"backgroundColor": "#09090B"
+		}
+	}
+}

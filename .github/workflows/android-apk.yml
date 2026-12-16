@@ -1,0 +1,65 @@
+name: Android APK (CENTRAL TRICOLOR)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'URL HTTPS pública do backend BFF (ex.: https://central-tricolor-bff.onrender.com). Deixe vazio para gerar APK sem backend externo vinculado.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-debug-apk:
+    name: Compilar APK Debug (Android / Capacitor)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Configurar Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Configurar cache Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Instalar dependências npm
+        run: npm install --include=dev
+
+      - name: Gerar bundle web e sincronizar Capacitor Android
+        env:
+          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || '' }}
+        run: npm run build:android
+
+      - name: Verificar ausência de segredos no bundle Android
+        run: |
+          if grep -rnE "DADOS_FUTEBOL_TOKEN|API_FOOTBALL_KEY|GEMINI_API_KEY|x-apisports-key" android/app/src/main/assets/public/; then
+            echo "ERRO: Segredo ou chave encontrada no bundle Android!"
+            exit 1
+          fi
+          echo "Verificação de segredos concluída: nenhuma credencial encontrada."
+
+      - name: Compilar APK Debug via Gradle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Publicar APK como artefato do GitHub Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: central-tricolor-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+          if-no-files-found: error

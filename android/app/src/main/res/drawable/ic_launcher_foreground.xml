@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Escudo oficial do São Paulo Futebol Clube (public/assets/spfc-escudo-oficial.svg) -->
+    <group
+        android:scaleX="0.74"
+        android:scaleY="0.74"
+        android:translateX="31.968"
+        android:translateY="31.889">
+        <group
+            android:translateX="0.5"
+            android:translateY="0.5">
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:pathData="M0,0 V22.74 L29.276,58.471 L58.546,22.678 V0 Z"
+                android:strokeWidth="1"
+                android:strokeColor="#FF000000" />
+            <group
+                android:translateX="-8.802"
+                android:translateY="-57.189">
+                <path
+                    android:fillColor="#FFCB0017"
+                    android:fillType="evenOdd"
+                    android:pathData="M12.144,78.909 L33.493,104.933 V78.909 Z" />
+            </group>
+            <group
+                android:translateX="-89.143"
+                android:translateY="-57.191">
+                <path
+                    android:fillColor="#FF00111A"
+                    android:fillType="evenOdd"
+                    android:pathData="M144.347,78.912 L123,104.936 V78.912 Z" />
+            </group>
+            <group>
+                <clip-path android:pathData="M0,0 H58.546 V58.471 H0 Z" />
+                <group
+                    android:translateX="-8.565"
+                    android:translateY="-8.646">
+                    <path
+                        android:fillColor="#FF00111A"
+                        android:fillType="evenOdd"
+                        android:pathData="M33.2,16.552 h-3.76 v2.223 H33.2 a0.8,0.8 0 0,0 0.545,-0.155 a1.948,1.948 0 0,0 0,-1.887 a0.76,0.76 0 0,0 -0.545,-0.181 M11.818,27.119 H63.861 V11.929 H11.818 Z m12.231,-3.9 c0,0.464 -0.676,1.471 -1.218,1.471 H14.97 V22.343 h6.357 c0.438,0 0.438,-1.854 0,-1.854 H16.5 c-0.568,0 -1.531,-0.519 -1.531,-1.138 l-0.027,-3.467 c0,-1.684 1.4,-1.5 2.57,-1.5 h6.537 v2.042 H17.693 c-0.6,0 -0.571,1.943 0,1.943 H22 c0.91,0 2.076,0.231 2.076,1.551 Z m12.187,-4.343 a1.941,1.941 0 0,1 -0.522,1.55 a1.673,1.673 0 0,1 -1.246,0.467 H29.486 v3.8 H27.128 V14.379 l7.34,0 a1.511,1.511 0 0,1 1.246,0.439 a2.016,2.016 0 0,1 0.522,1.265 Z M48.47,16.371 H41.517 V18.75 h5.191 v2.172 H41.517 v3.793 H39.365 V14.353 H48.47 Z m12.305,5.907 c0,1.261 -0.472,2.477 -2.077,2.477 H53.634 c-1.785,0 -2.072,-0.982 -2.072,-2.477 l-0.027,-6.386 c0,-0.827 0.727,-1.575 2.078,-1.575 h5.16 a1.816,1.816 0 0,1 1.95,1.575 v2.143 h-2.23 c0,-1.081 -0.133,-1.548 -0.7,-1.548 H54.6 a1.137,1.137 0 0,0 -0.912,1.06 v4 c0,0.208 0.395,0.854 0.756,0.854 h3.321 c0.494,-0.054 0.729,-0.546 0.7,-1.447 h2.313 Z" />
+                </group>
+            </group>
+        </group>
+    </group>
+</vector>

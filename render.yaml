@@ -1,0 +1,27 @@
+# Render Blueprint for CENTRAL TRICOLOR BFF (Free tier — no credit card required)
+# Do NOT put real tokens or secrets in this file. Configure secret envVars manually in Render Dashboard.
+services:
+  - type: web
+    name: central-tricolor-bff
+    runtime: node
+    plan: free
+    region: ohio
+    buildCommand: npm install --include=dev && npm run build:all
+    startCommand: npm run start:prod
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: ENFORCE_HTTPS
+        value: "true"
+      - key: DISABLE_PUBLIC_DIAGNOSTICS
+        value: "true"
+      - key: CORS_ALLOWED_ORIGINS
+        value: "https://localhost,capacitor://localhost"
+      - key: DADOS_FUTEBOL_TOKEN
+        sync: false
+      - key: API_FOOTBALL_KEY
+        sync: false

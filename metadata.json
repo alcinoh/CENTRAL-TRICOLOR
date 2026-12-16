@@ -1,0 +1,6 @@
+{
+  "name": "CENTRAL TRICOLOR",
+  "description": "Central completa de informações do São Paulo Futebol Clube (SPFC), arquitetura mobile-first preparada para aplicativo Android (APK) e widget Jetpack Glance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
