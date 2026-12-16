@@ -4,4 +4,6 @@
     <string name="title_activity_main">CENTRAL TRICOLOR</string>
     <string name="package_name">br.com.centraltricolor.app</string>
     <string name="custom_url_scheme">centraltricolor</string>
+    <string name="widget_label">CENTRAL TRICOLOR</string>
+    <string name="widget_description">Próximo jogo, placar ao vivo, último resultado e classificação oficial do São Paulo FC.</string>
 </resources>

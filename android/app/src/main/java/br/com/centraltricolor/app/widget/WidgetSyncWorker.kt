@@ -1,6 +1,7 @@
 package br.com.centraltricolor.app.widget
 
 import android.content.Context
+import androidx.glance.appwidget.updateAll
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -134,7 +135,7 @@ class WidgetSyncCoordinator(
 
 /**
  * CoroutineWorker responsável por sincronizar GET ${BuildConfig.API_BASE_URL}/api/widget/snapshot
- * com restrição de rede conectada e preservação garantida do último snapshot válido.
+ * com restrição de rede conectada, preservação do último snapshot válido e atualização da UI Glance.
  */
 class WidgetSyncWorker(
     appContext: Context,
@@ -147,6 +148,13 @@ class WidgetSyncWorker(
         val coordinator = WidgetSyncCoordinator(fetcher = fetcher, store = store)
 
         val outcome = coordinator.syncNow()
+
+        try {
+            CentralTricolorGlanceWidget().updateAll(applicationContext)
+        } catch (_: Exception) {
+            // Não interrompe o worker se nenhum widget estiver fixado no launcher
+        }
+
         if (outcome.shouldRetry && runAttemptCount < MAX_RETRY_ATTEMPTS) {
             Result.retry()
         } else {
