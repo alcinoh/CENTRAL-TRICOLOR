@@ -38,6 +38,7 @@ jobs:
         run: npm install --include=dev
 
       - name: Validar VITE_API_BASE_URL, gerar bundle web e sincronizar Capacitor Android
+        id: build_web
         env:
           RAW_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || '' }}
         run: |
@@ -92,6 +93,7 @@ jobs:
             process.stdout.write(`${parsed.origin}${normalizedPath}`);
           ')"
           export VITE_API_BASE_URL="${VALIDATED_API_BASE_URL}"
+          echo "api_base_url=${VALIDATED_API_BASE_URL}" >> "$GITHUB_OUTPUT"
           echo "Validação de VITE_API_BASE_URL concluída: URL HTTPS pública válida configurada."
           npm run build:android
 
@@ -103,11 +105,31 @@ jobs:
           fi
           echo "Verificação de segredos concluída: nenhuma credencial encontrada."
 
+      - name: Executar testes unitários Android (Kotlin / JUnit)
+        working-directory: android
+        env:
+          VALIDATED_API_BASE_URL: ${{ steps.build_web.outputs.api_base_url }}
+        run: |
+          set -euo pipefail
+          if [ -z "${VALIDATED_API_BASE_URL:-}" ] || [[ "${VALIDATED_API_BASE_URL}" != https://* ]]; then
+            echo "ERRO: URL HTTPS validada do backend BFF ausente para os testes Gradle."
+            exit 1
+          fi
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --no-daemon -PAPI_BASE_URL="${VALIDATED_API_BASE_URL}"
+
       - name: Compilar APK Debug via Gradle
         working-directory: android
+        env:
+          VALIDATED_API_BASE_URL: ${{ steps.build_web.outputs.api_base_url }}
         run: |
+          set -euo pipefail
+          if [ -z "${VALIDATED_API_BASE_URL:-}" ] || [[ "${VALIDATED_API_BASE_URL}" != https://* ]]; then
+            echo "ERRO: URL HTTPS validada do backend BFF ausente para o Gradle."
+            exit 1
+          fi
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon -PAPI_BASE_URL="${VALIDATED_API_BASE_URL}"
 
       - name: Publicar APK como artefato do GitHub Actions
         uses: actions/upload-artifact@v4
