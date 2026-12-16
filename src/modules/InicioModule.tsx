@@ -21,8 +21,13 @@ import {
   formatVenue,
 } from '../services/footballFormatters';
 import type { ModuleId } from '../types/modules';
+import {
+  formatAgendaDatePtBr,
+  getConfirmationMeta,
+} from '../components/agenda/Agenda2027Section';
 import { SpfcCrest } from '../components/brand/SpfcCrest';
 import { TricolorStripe } from '../components/brand/TricolorStripe';
+import { ClubCrest } from '../components/common/ClubCrest';
 import { EditorialImage } from '../components/common/EditorialImage';
 import { ModuleIcon } from '../components/layout/ModuleIcon';
 import { IntegratedVideoPlayer } from '../components/media/IntegratedVideoPlayer';
@@ -59,7 +64,7 @@ function LeadArticleImage({ src, alt }: { src: string; alt: string }) {
 }
 
 export function InicioModule({ onNavigate, syncState }: InicioModuleProps) {
-  const { overview, isLoadingOverview, overviewError } = useFootballData();
+  const { agenda2027, overview, isLoadingOverview, overviewError } = useFootballData();
   const { news, isLoadingNews, loadNews, videos, isLoadingVideos, loadVideos } = useMediaData();
   const [activeHomeVideo, setActiveHomeVideo] = useState<CuratedVideoItem | null>(null);
   const homePlayerAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -187,7 +192,16 @@ export function InicioModule({ onNavigate, syncState }: InicioModuleProps) {
 
         <div className="flex items-center justify-between gap-2 py-1">
           <div className="flex min-w-0 items-center gap-2">
-            {homeIsSpfc && <SpfcCrest size={26} />}
+            <ClubCrest
+              name={homeIsSpfc ? 'São Paulo' : featuredMatch.homeTeamName}
+              dadosFutebolId={isHistoricalSeason ? null : featuredMatch.homeTeamId}
+              apiFootballId={isHistoricalSeason ? featuredMatch.homeTeamId : null}
+              abbr={featuredMatch.homeTeamAbbr}
+              crestUrl={featuredMatch.homeTeamCrestUrl}
+              competitionContext={featuredMatch.leagueName}
+              isSpfc={homeIsSpfc}
+              size={26}
+            />
             <span
               className={`truncate text-sm font-semibold ${
                 homeIsSpfc ? 'text-white' : 'text-zinc-200'
@@ -211,7 +225,16 @@ export function InicioModule({ onNavigate, syncState }: InicioModuleProps) {
             >
               {awayIsSpfc ? 'São Paulo' : featuredMatch.awayTeamName}
             </span>
-            {awayIsSpfc && <SpfcCrest size={26} />}
+            <ClubCrest
+              name={awayIsSpfc ? 'São Paulo' : featuredMatch.awayTeamName}
+              dadosFutebolId={isHistoricalSeason ? null : featuredMatch.awayTeamId}
+              apiFootballId={isHistoricalSeason ? featuredMatch.awayTeamId : null}
+              abbr={featuredMatch.awayTeamAbbr}
+              crestUrl={featuredMatch.awayTeamCrestUrl}
+              competitionContext={featuredMatch.leagueName}
+              isSpfc={awayIsSpfc}
+              size={26}
+            />
           </div>
         </div>
       </div>
@@ -282,6 +305,196 @@ export function InicioModule({ onNavigate, syncState }: InicioModuleProps) {
         </div>
         <TricolorStripe />
       </section>
+
+      {/* Agenda Tricolor · 2027 (FPF, SPFC e CBF) */}
+      {agenda2027 && (
+        <section
+          aria-label="Agenda Tricolor 2027 oficial"
+          data-testid="home-agenda-2027"
+          className="space-y-4"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="font-display-tricolor text-2xl font-bold text-white">
+                Agenda Tricolor · 2027
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Compromissos oficiais confirmados e previstos · fontes primárias FPF, SPFC e CBF
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('jogos')}
+              className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-[#F4F4F5] hover:text-[#E10600] whitespace-nowrap"
+            >
+              <span>Abrir Agenda 2027 completa</span>
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {/* 1. Next Confirmed Match (Copinha 2027 Sub-20) */}
+            {agenda2027.nextConfirmedMatch && (
+              <button
+                type="button"
+                onClick={() => onNavigate('jogos')}
+                className="group flex flex-col justify-between rounded-2xl border border-white/12 bg-[#121216] p-5 text-left transition-colors hover:border-white/25 hover:bg-[#16161C] focus-visible:outline-2 focus-visible:outline-[#E10600]"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-emerald-400">
+                      {getConfirmationMeta(agenda2027.nextConfirmedMatch.confirmationLevel).label}
+                    </span>
+                    <span className="font-mono text-zinc-400 tabular-nums">
+                      {formatAgendaDatePtBr(agenda2027.nextConfirmedMatch.dateIso)} ·{' '}
+                      {agenda2027.nextConfirmedMatch.timeBrasilia}
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-medium text-zinc-400">
+                    {agenda2027.nextConfirmedMatch.competitionShortName} ·{' '}
+                    {agenda2027.nextConfirmedMatch.squadCategory === 'sub20'
+                      ? 'Sub-20'
+                      : 'Profissional'}
+                  </p>
+
+                  <div className="flex items-center justify-between gap-2 py-1">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <ClubCrest
+                        name={agenda2027.nextConfirmedMatch.homeTeamName}
+                        isSpfc={agenda2027.nextConfirmedMatch.isSpfcHome}
+                        competitionContext={agenda2027.nextConfirmedMatch.competitionId}
+                        size={24}
+                      />
+                      <span className="truncate text-sm font-semibold text-white">
+                        {agenda2027.nextConfirmedMatch.homeTeamName}
+                      </span>
+                    </div>
+                    <span className="font-mono text-xs text-zinc-500">×</span>
+                    <div className="flex min-w-0 items-center justify-end gap-2">
+                      <span className="truncate text-right text-sm font-semibold text-zinc-200">
+                        {agenda2027.nextConfirmedMatch.awayTeamName}
+                      </span>
+                      <ClubCrest
+                        name={agenda2027.nextConfirmedMatch.awayTeamName}
+                        isSpfc={!agenda2027.nextConfirmedMatch.isSpfcHome}
+                        competitionContext={agenda2027.nextConfirmedMatch.competitionId}
+                        size={24}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-1 border-t border-white/8 pt-3 text-xs text-zinc-400">
+                  <p className="truncate text-zinc-300">
+                    {agenda2027.nextConfirmedMatch.venueName}
+                    {agenda2027.nextConfirmedMatch.venueCity
+                      ? ` · ${agenda2027.nextConfirmedMatch.venueCity}`
+                      : ''}
+                  </p>
+                  <p className="truncate text-emerald-400">
+                    {agenda2027.nextConfirmedMatch.broadcast.label} ·{' '}
+                    {agenda2027.nextConfirmedMatch.broadcast.distributionLabel}
+                  </p>
+                </div>
+              </button>
+            )}
+
+            {/* 2. Paulistão 2027 Opener (Profissional · Partial) */}
+            {agenda2027.nextProfessionalMatch && (
+              <button
+                type="button"
+                onClick={() => onNavigate('jogos')}
+                className="group flex flex-col justify-between rounded-2xl border border-white/10 bg-[#121216] p-5 text-left transition-colors hover:border-white/25 hover:bg-[#16161C] focus-visible:outline-2 focus-visible:outline-[#E10600]"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-amber-300">
+                      {getConfirmationMeta(agenda2027.nextProfessionalMatch.confirmationLevel).label}
+                    </span>
+                    <span className="text-zinc-500">Profissional</span>
+                  </div>
+
+                  <p className="text-xs font-medium text-zinc-400">
+                    {agenda2027.nextProfessionalMatch.competitionShortName} ·{' '}
+                    {agenda2027.nextProfessionalMatch.stageLabel}
+                  </p>
+
+                  <div className="flex items-center justify-between gap-2 py-1">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <ClubCrest
+                        name={agenda2027.nextProfessionalMatch.homeTeamName}
+                        isSpfc={agenda2027.nextProfessionalMatch.isSpfcHome}
+                        competitionContext={agenda2027.nextProfessionalMatch.competitionId}
+                        size={24}
+                      />
+                      <span className="truncate text-sm font-semibold text-white">
+                        {agenda2027.nextProfessionalMatch.homeTeamName}
+                      </span>
+                    </div>
+                    <span className="font-mono text-xs text-zinc-500">×</span>
+                    <div className="flex min-w-0 items-center justify-end gap-2">
+                      <span className="truncate text-right text-sm font-semibold text-zinc-200">
+                        {agenda2027.nextProfessionalMatch.awayTeamName}
+                      </span>
+                      <ClubCrest
+                        name={agenda2027.nextProfessionalMatch.awayTeamName}
+                        isSpfc={!agenda2027.nextProfessionalMatch.isSpfcHome}
+                        competitionContext={agenda2027.nextProfessionalMatch.competitionId}
+                        size={24}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-1 border-t border-white/8 pt-3 text-xs text-zinc-400">
+                  <p className="text-zinc-300">
+                    {agenda2027.nextProfessionalMatch.venueName
+                      ? `${agenda2027.nextProfessionalMatch.venueName} · 8 jogos definidos na 1ª fase`
+                      : '8 confrontos definidos na 1ª fase'}
+                  </p>
+                  <p className="text-zinc-500">Data, horário e transmissão a definir pela FPF</p>
+                </div>
+              </button>
+            )}
+
+            {/* 3. Brasileirão 2027 Official CBF Calendar Window */}
+            {(() => {
+              const brasileirao = agenda2027.competitions.find((c) => c.id === 'brasileirao-2027');
+              if (!brasileirao) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('jogos')}
+                  className="group flex flex-col justify-between rounded-2xl border border-white/10 bg-[#121216] p-5 text-left transition-colors hover:border-white/25 hover:bg-[#16161C] focus-visible:outline-2 focus-visible:outline-[#E10600]"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-zinc-400">Janela oficial CBF</span>
+                      <span className="text-zinc-500">Profissional</span>
+                    </div>
+
+                    <p className="font-display-tricolor text-xl font-bold text-white">
+                      {brasileirao.shortName}
+                    </p>
+
+                    <p className="font-mono text-sm font-semibold text-zinc-200 tabular-nums">
+                      {brasileirao.windowLabel}
+                    </p>
+                  </div>
+
+                  <div className="mt-4 space-y-1 border-t border-white/8 pt-3 text-xs text-zinc-400">
+                    <p className="text-zinc-300">Confrontos individuais ainda não divulgados</p>
+                    <p className="text-zinc-500">
+                      Fonte: {brasileirao.officialSource.organization} · sem jogos simulados
+                    </p>
+                  </div>
+                </button>
+              );
+            })()}
+          </div>
+        </section>
+      )}
 
       {/* Destaques Editoriais 2027 */}
       <section
@@ -928,7 +1141,7 @@ export function InicioModule({ onNavigate, syncState }: InicioModuleProps) {
               Onde assistir aos jogos do SPFC
             </span>
             <span className="block text-xs text-zinc-400">
-              TV aberta · TV fechada · Streaming · YouTube · Referência de jogos 2026
+              Transmissões confirmadas da Copinha 2027 (Cazé TV / Record) · Guia oficial de detentores
             </span>
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />
@@ -947,7 +1160,7 @@ export function InicioModule({ onNavigate, syncState }: InicioModuleProps) {
               Widget Android (Jetpack Glance)
             </span>
             <span className="block text-xs text-zinc-400">
-              Prévia 2×2, 4×2 e 4×4 sincronizada com os dados reais de 2026 e payload JSON para Kotlin
+              Prévia 2×2, 4×2 e 4×4 com próximo jogo confirmado de 2027 e payload JSON para Kotlin
             </span>
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />

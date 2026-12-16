@@ -152,3 +152,63 @@ test('buildGlanceWidgetSnapshot populates real 2026 match, live, and standings w
   assert.equal(snapshot.standingsSummary.points, 49);
   assert.match(snapshot.standingsSummary.label, /11º lugar · 49 pts · 38 J/);
 });
+
+test('buildGlanceWidgetSnapshot surfaces confirmed Agenda 2027 next match and broadcast while preserving 2026 standings', async () => {
+  const { OFFICIAL_COPINHA_2027_MATCHES, cloneOfficialCompetitions2027 } = await import(
+    '../config/agenda2027OfficialSeed'
+  );
+  const prefs = normalizeWidgetPreferences({
+    size: '4x4',
+    theme: 'tricolor-dark',
+    refreshIntervalMinutes: 15,
+    showBroadcastSlot: true,
+    showStandingsSlot: true,
+  });
+
+  const snapshot = buildGlanceWidgetSnapshot(
+    prefs,
+    '2026-12-16T12:00:00.000Z',
+    null,
+    {
+      status: 'ready',
+      season: 2027,
+      generatedAtIso: '2026-12-16T12:00:00.000Z',
+      verifiedAtIso: '2026-12-16T00:00:00-03:00',
+      competitions: cloneOfficialCompetitions2027(),
+      matches: [...OFFICIAL_COPINHA_2027_MATCHES],
+      nextConfirmedMatch: OFFICIAL_COPINHA_2027_MATCHES[0],
+      nextProfessionalMatch: null,
+      nextSub20Match: OFFICIAL_COPINHA_2027_MATCHES[0],
+      officialUpdateNotices: [],
+      informativeReferences: [],
+      divergences: [],
+      syncStatus: {
+        officialSeedActive: true,
+        secondaryApiChecked: true,
+        secondaryApiHas2027Coverage: false,
+        secondaryApiEnrichedMatches: 0,
+        secondaryApiSourceLabel: 'mock',
+        officialNoticesCount: 0,
+        informativeReferencesCount: 0,
+        divergencesCount: 0,
+        lastCheckedAtIso: '2026-12-16T12:00:00.000Z',
+      },
+      meta: {
+        fromCache: false,
+        cacheTtlMinutes: 360,
+        policySummary: 'Oficial',
+      },
+    }
+  );
+
+  assert.equal(snapshot.dataStatus, 'ready');
+  assert.equal(snapshot.season, 2027);
+  assert.equal(snapshot.nextMatch.status, 'scheduled');
+  assert.equal(snapshot.nextMatch.label, 'São Paulo × Quixadá');
+  assert.equal(snapshot.nextMatch.competition, 'Copinha 2027');
+  assert.equal(snapshot.nextMatch.confirmationLevel, 'confirmed');
+  assert.equal(snapshot.nextMatch.squadCategory, 'sub20');
+  assert.match(snapshot.nextMatch.broadcastLabel ?? '', /Cazé TV \/ YouTube/);
+  assert.equal(snapshot.nextMatch.venueLabel, 'Prof. Luiz Augusto de Oliveira · São Carlos');
+});
+

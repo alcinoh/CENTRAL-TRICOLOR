@@ -1,4 +1,12 @@
 import express, { type Express } from 'express';
+import { agenda2027Provider } from './agenda2027Provider';
+import { clubRegistryService, type ClubRegistryService } from './clubRegistry';
+import {
+  competitions2027Provider,
+  isValidCompetition2027Id,
+  isValidCompetitionMatchId,
+  type Competitions2027Provider,
+} from './competitions2027Provider';
 import { checkDadosFutebolHealth } from './dadosFutebolHealth';
 import { dadosFutebolProvider } from './dadosFutebolProvider';
 import { footballDataProvider } from './footballDataProvider';
@@ -34,6 +42,12 @@ export interface CreateAppOptions {
     typeof footballDataProvider,
     'getOverview' | 'getStandings' | 'probeTeamSeason'
   >;
+  agenda2027?: Pick<typeof agenda2027Provider, 'getAgenda2027'>;
+  clubRegistry?: Pick<ClubRegistryService, 'getRegistrySnapshot'>;
+  competitions2027?: Pick<
+    Competitions2027Provider,
+    'getOverviewSnapshot' | 'getCompetitionDetailSnapshot' | 'getMatchDetailSnapshot'
+  >;
   news?: Pick<typeof newsProvider, 'getNews'>;
   videos?: Pick<typeof videosProvider, 'getVideos'>;
   widgetSnapshot?: Pick<WidgetSnapshotProvider, 'getSnapshot'>;
@@ -52,6 +66,9 @@ export function createApiApp(options: CreateAppOptions = {}): Express {
   const enforceHttps = env.ENFORCE_HTTPS !== 'false';
   const disablePublicDiagnostics = env.DISABLE_PUBLIC_DIAGNOSTICS === 'true';
 
+  const agenda2027 = options.agenda2027 ?? agenda2027Provider;
+  const clubRegistry = options.clubRegistry ?? clubRegistryService;
+  const competitions2027 = options.competitions2027 ?? competitions2027Provider;
   const dadosFutebol = options.dadosFutebol ?? dadosFutebolProvider;
   const footballHistorical = options.footballHistorical ?? footballDataProvider;
   const news = options.news ?? newsProvider;
@@ -236,6 +253,207 @@ export function createApiApp(options: CreateAppOptions = {}): Express {
       }
     }
   );
+
+  // Official 2027 schedule route (FPF, SPFC, CBF primary seed + non-promoting secondary reference check)
+  app.get('/api/agenda/2027', apiRateLimiter, async (req, res, next) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const queryCheck = validateAllowedQueryKeys(req.query as Record<string, unknown>, ['refresh']);
+      if (!queryCheck.ok) {
+        res.status(400).json({ status: 'invalid_request', message: queryCheck.message });
+        return;
+      }
+      const refreshFlag = parseOptionalBooleanFlag(req.query.refresh, 'refresh');
+      if (!refreshFlag.ok) {
+        res.status(400).json({ status: 'invalid_request', message: refreshFlag.message });
+        return;
+      }
+      const payload = await agenda2027.getAgenda2027({ forceRefresh: refreshFlag.value });
+      res.status(200).json(sanitizeJsonPayload(payload, secrets()));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Canonical Clubs & Crests Registry (7-day cached, ETag + 304, zero extra upstream API calls)
+  app.get('/api/clubs/registry', apiRateLimiter, async (req, res, next) => {
+    try {
+      const queryCheck = validateAllowedQueryKeys(req.query as Record<string, unknown>, ['refresh']);
+      if (!queryCheck.ok) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({ status: 'invalid_request', message: queryCheck.message });
+        return;
+      }
+      const refreshFlag = parseOptionalBooleanFlag(req.query.refresh, 'refresh');
+      if (!refreshFlag.ok) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({ status: 'invalid_request', message: refreshFlag.message });
+        return;
+      }
+
+      const result = await clubRegistry.getRegistrySnapshot({
+        forceRefresh: refreshFlag.value,
+      });
+      const safePayload = sanitizeJsonPayload(result.payload, secrets());
+
+      res.vary('Origin');
+      res.vary('Accept-Encoding');
+      res.setHeader('Cache-Control', result.cacheControl);
+
+      if (result.etag) {
+        res.setHeader('ETag', result.etag);
+      }
+
+      if (result.httpStatus === 200 && matchesIfNoneMatch(req.headers['if-none-match'], result.etag)) {
+        res.status(304).end();
+        return;
+      }
+
+      res.status(result.httpStatus).json(safePayload);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Centralized 2027 Competitions overview (Copinha, Paulistão, Brasileirão — cached + ETag + 304)
+  app.get('/api/competitions/2027', apiRateLimiter, async (req, res, next) => {
+    try {
+      const queryCheck = validateAllowedQueryKeys(req.query as Record<string, unknown>, ['refresh']);
+      if (!queryCheck.ok) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({ status: 'invalid_request', message: queryCheck.message });
+        return;
+      }
+      const refreshFlag = parseOptionalBooleanFlag(req.query.refresh, 'refresh');
+      if (!refreshFlag.ok) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({ status: 'invalid_request', message: refreshFlag.message });
+        return;
+      }
+
+      const result = await competitions2027.getOverviewSnapshot({
+        forceRefresh: refreshFlag.value,
+      });
+      const safePayload = sanitizeJsonPayload(result.payload, secrets());
+
+      res.vary('Origin');
+      res.vary('Accept-Encoding');
+      res.setHeader('Cache-Control', result.cacheControl);
+
+      if (result.etag) {
+        res.setHeader('ETag', result.etag);
+      }
+
+      if (result.httpStatus === 200 && matchesIfNoneMatch(req.headers['if-none-match'], result.etag)) {
+        res.status(304).end();
+        return;
+      }
+
+      res.status(result.httpStatus).json(safePayload);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Individual 2027 match detail (registered before /:competitionId for defensive route clarity)
+  app.get('/api/competitions/2027/matches/:matchId', apiRateLimiter, async (req, res, next) => {
+    try {
+      const queryCheck = validateAllowedQueryKeys(req.query as Record<string, unknown>, ['refresh']);
+      if (!queryCheck.ok) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({ status: 'invalid_request', message: queryCheck.message });
+        return;
+      }
+      const refreshFlag = parseOptionalBooleanFlag(req.query.refresh, 'refresh');
+      if (!refreshFlag.ok) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({ status: 'invalid_request', message: refreshFlag.message });
+        return;
+      }
+
+      const rawMatchId = typeof req.params.matchId === 'string' ? req.params.matchId : '';
+      if (!isValidCompetitionMatchId(rawMatchId)) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({
+          status: 'invalid_request',
+          message: 'Identificador de partida 2027 inválido.',
+        });
+        return;
+      }
+
+      const result = await competitions2027.getMatchDetailSnapshot(rawMatchId, {
+        forceRefresh: refreshFlag.value,
+      });
+      const safePayload = sanitizeJsonPayload(result.payload, secrets());
+
+      res.vary('Origin');
+      res.vary('Accept-Encoding');
+      res.setHeader('Cache-Control', result.cacheControl);
+
+      if (result.etag) {
+        res.setHeader('ETag', result.etag);
+      }
+
+      if (result.httpStatus === 200 && matchesIfNoneMatch(req.headers['if-none-match'], result.etag)) {
+        res.status(304).end();
+        return;
+      }
+
+      res.status(result.httpStatus).json(safePayload);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Individual 2027 competition detail (strict allowlist: copinha-2027 | paulistao-2027 | brasileirao-2027)
+  app.get('/api/competitions/2027/:competitionId', apiRateLimiter, async (req, res, next) => {
+    try {
+      const queryCheck = validateAllowedQueryKeys(req.query as Record<string, unknown>, ['refresh']);
+      if (!queryCheck.ok) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({ status: 'invalid_request', message: queryCheck.message });
+        return;
+      }
+      const refreshFlag = parseOptionalBooleanFlag(req.query.refresh, 'refresh');
+      if (!refreshFlag.ok) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({ status: 'invalid_request', message: refreshFlag.message });
+        return;
+      }
+
+      const rawCompId = typeof req.params.competitionId === 'string' ? req.params.competitionId : '';
+      if (!isValidCompetition2027Id(rawCompId)) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(400).json({
+          status: 'invalid_request',
+          message: 'Competição 2027 inválida. Valores permitidos: copinha-2027, paulistao-2027, brasileirao-2027.',
+        });
+        return;
+      }
+
+      const result = await competitions2027.getCompetitionDetailSnapshot(rawCompId, {
+        forceRefresh: refreshFlag.value,
+      });
+      const safePayload = sanitizeJsonPayload(result.payload, secrets());
+
+      res.vary('Origin');
+      res.vary('Accept-Encoding');
+      res.setHeader('Cache-Control', result.cacheControl);
+
+      if (result.etag) {
+        res.setHeader('ETag', result.etag);
+      }
+
+      if (result.httpStatus === 200 && matchesIfNoneMatch(req.headers['if-none-match'], result.etag)) {
+        res.status(304).end();
+        return;
+      }
+
+      res.status(result.httpStatus).json(safePayload);
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // Current 2026 season routes via API Dados Futebol (Free plan, disk-cached)
   app.get('/api/football/current/overview', apiRateLimiter, async (req, res, next) => {

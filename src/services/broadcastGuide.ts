@@ -6,6 +6,7 @@ import {
   resolveOfficialEmbedSource,
   sanitizeExternalHttpsUrl,
 } from './mediaPlayer';
+import type { Agenda2027Payload, AgendaMatch2027 } from '../types/agenda';
 import type { BroadcastPlatformConfig } from '../types/domain';
 import type { FootballOverviewPayload, RealMatchFixture } from '../types/football';
 
@@ -393,3 +394,62 @@ export function isTypicalRightsHolderForCompetition(
 
   return normalizedTypical.includes(competitionKeyword);
 }
+
+export interface ConfirmedAgendaBroadcastItem {
+  matchId: string;
+  competitionShortName: string;
+  squadCategory: AgendaMatch2027['squadCategory'];
+  stageLabel: string;
+  homeTeamName: string;
+  awayTeamName: string;
+  isSpfcHome: boolean;
+  dateIso: string | null;
+  timeBrasilia: string | null;
+  venueLabel: string | null;
+  broadcastLabel: string;
+  distributionLabel: string;
+  distributionType: AgendaMatch2027['broadcast']['distributionType'];
+  broadcastStatus: AgendaMatch2027['broadcast']['status'];
+  sourceOrganization: AgendaMatch2027['officialSource']['organization'];
+  sourceUrl: string;
+  documentUrl: string | null;
+}
+
+/**
+ * Extracts officially confirmed 2027 match broadcasts (e.g. Copinha 2027 from FPF)
+ * while strictly keeping distribution types distinct (free YouTube vs open TV)
+ * and never fabricating player embeds.
+ */
+export function extractConfirmedAgenda2027Broadcasts(
+  agenda2027: Agenda2027Payload | null
+): ConfirmedAgendaBroadcastItem[] {
+  if (!agenda2027 || agenda2027.status !== 'ready') {
+    return [];
+  }
+  return agenda2027.matches
+    .filter((m) => m.fieldStatus.broadcast === 'confirmed' && m.broadcast.isConfirmed)
+    .map((m) => ({
+      matchId: m.id,
+      competitionShortName: m.competitionShortName,
+      squadCategory: m.squadCategory,
+      stageLabel: m.stageLabel,
+      homeTeamName: m.homeTeamName,
+      awayTeamName: m.awayTeamName,
+      isSpfcHome: m.isSpfcHome,
+      dateIso: m.dateIso,
+      timeBrasilia: m.timeBrasilia,
+      venueLabel: m.venueName
+        ? m.venueCity
+          ? `${m.venueName} · ${m.venueCity}`
+          : m.venueName
+        : null,
+      broadcastLabel: m.broadcast.label,
+      distributionLabel: m.broadcast.distributionLabel,
+      distributionType: m.broadcast.distributionType,
+      broadcastStatus: m.broadcast.status,
+      sourceOrganization: m.officialSource.organization,
+      sourceUrl: m.officialSource.url,
+      documentUrl: m.officialSource.documentUrl,
+    }));
+}
+

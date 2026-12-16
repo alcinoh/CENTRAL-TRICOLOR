@@ -4,6 +4,7 @@ import { BROADCAST_PLATFORMS } from '../config/sources';
 import {
   BROADCAST_STATUS_LEGEND,
   buildBroadcastMatchContext,
+  extractConfirmedAgenda2027Broadcasts,
   isTypicalRightsHolderForCompetition,
   resolveBroadcastPlaybackPlan,
   resolveOfficialBroadcastCatalog,
@@ -185,3 +186,50 @@ test('resolveOfficialBroadcastCatalog reports unavailable when season ended and 
   assert.equal(unconfirmedCatalog.statusLabel, 'Informação ainda não confirmada');
   assert.equal(unconfirmedCatalog.streams.length, 0);
 });
+
+test('extractConfirmedAgenda2027Broadcasts surfaces only confirmed Copinha 2027 broadcasts distinguishing free YouTube from open TV', async () => {
+  const { cloneOfficialAgendaMatches2027, cloneOfficialCompetitions2027 } = await import(
+    '../config/agenda2027OfficialSeed'
+  );
+  const confirmed = extractConfirmedAgenda2027Broadcasts({
+    status: 'ready',
+    season: 2027,
+    generatedAtIso: '2026-12-16T12:00:00.000Z',
+    verifiedAtIso: '2026-12-16T00:00:00-03:00',
+    competitions: cloneOfficialCompetitions2027(),
+    matches: cloneOfficialAgendaMatches2027(),
+    nextConfirmedMatch: null,
+    nextProfessionalMatch: null,
+    nextSub20Match: null,
+    officialUpdateNotices: [],
+    informativeReferences: [],
+    divergences: [],
+    syncStatus: {
+      officialSeedActive: true,
+      secondaryApiChecked: false,
+      secondaryApiHas2027Coverage: false,
+      secondaryApiEnrichedMatches: 0,
+      secondaryApiSourceLabel: 'mock',
+      officialNoticesCount: 0,
+      informativeReferencesCount: 0,
+      divergencesCount: 0,
+      lastCheckedAtIso: '2026-12-16T12:00:00.000Z',
+    },
+    meta: {
+      fromCache: false,
+      cacheTtlMinutes: 360,
+      policySummary: 'Oficial',
+    },
+  });
+
+  // Only the 3 Copinha matches are confirmed; all 8 Paulistão matches remain unannounced
+  assert.equal(confirmed.length, 3);
+  assert.equal(confirmed[0].broadcastLabel, 'Cazé TV / YouTube');
+  assert.equal(confirmed[0].distributionType, 'free_streaming');
+  assert.equal(confirmed[1].broadcastLabel, 'Record');
+  assert.equal(confirmed[1].distributionType, 'open_tv');
+  assert.equal(confirmed[2].broadcastLabel, 'Record TV aberta');
+  assert.equal(confirmed[2].distributionType, 'open_tv');
+  assert.ok(confirmed.every((item) => item.sourceOrganization === 'FPF' && Boolean(item.documentUrl)));
+});
+

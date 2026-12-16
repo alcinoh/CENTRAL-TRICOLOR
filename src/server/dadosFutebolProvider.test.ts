@@ -399,3 +399,105 @@ test('DadosFutebolProvider uses 24h cache for finished Brasileirao 2026 and avoi
   assert.equal(calledPaths.length, 5);
   assert.equal(calledPaths[4], '/v1/partidas/ao-vivo');
 });
+
+test('Dados Futebol mappers preserve verified escudo_url/sigla for non-SPFC clubs and never attach external crest to SPFC', () => {
+  const standingRaw: DadosFutebolRawStandingData = {
+    campeonato_id: 3,
+    campeonato_nome: 'Brasileirão Série A',
+    temporada: '2026',
+    classificacao: [
+      {
+        posicao: 1,
+        time: {
+          id: 1,
+          nome: 'Flamengo',
+          sigla: 'FLA',
+          escudo_url: 'https://assets.dadosfutebol.com.br/escudos/flamengo.png',
+        },
+        pontos: 82,
+        jogos: 38,
+        vitorias: 24,
+        empates: 10,
+        derrotas: 4,
+        gols_pro: 76,
+        gols_contra: 33,
+        saldo: 43,
+        aproveitamento: 71.9,
+        variacao_posicao: 0,
+      },
+      {
+        posicao: 11,
+        time: {
+          id: 6,
+          nome: 'São Paulo',
+          sigla: 'SAO',
+          escudo_url: 'https://assets.dadosfutebol.com.br/escudos/sao-paulo.png',
+        },
+        pontos: 49,
+        jogos: 38,
+        vitorias: 13,
+        empates: 10,
+        derrotas: 15,
+        gols_pro: 42,
+        gols_contra: 41,
+        saldo: 1,
+        aproveitamento: 43.0,
+        variacao_posicao: 1,
+      },
+    ],
+  };
+
+  const mappedStandings = mapDadosFutebolStandings(standingRaw);
+  const flaRow = mappedStandings.groups[0].rows[0];
+  const spfcRow = mappedStandings.groups[0].rows[1];
+
+  assert.equal(flaRow.teamAbbr, 'FLA');
+  assert.equal(flaRow.clubCrestUrl, 'https://assets.dadosfutebol.com.br/escudos/flamengo.png');
+  assert.equal(flaRow.winRate, 71.9);
+  assert.equal(spfcRow.teamAbbr, 'SAO');
+  assert.equal(spfcRow.clubCrestUrl, null);
+
+  const rounds: DadosFutebolRawRound[] = [
+    {
+      id: 1,
+      numero: 38,
+      nome: '38ª Rodada',
+      partidas: [
+        {
+          id: 3083,
+          time_mandante: {
+            id: 15,
+            nome: 'Athletico-PR',
+            sigla: 'CAP',
+            escudo_url: 'https://assets.dadosfutebol.com.br/escudos/athletico-pr.png',
+          },
+          time_visitante: {
+            id: 6,
+            nome: 'São Paulo',
+            sigla: 'SAO',
+            escudo_url: 'https://assets.dadosfutebol.com.br/escudos/sao-paulo.png',
+          },
+          placar_mandante: 1,
+          placar_visitante: 1,
+          status: 'encerrado',
+          data_hora_realizacao: '2026-12-02T21:30:00-03:00',
+          estadio: 'Arena da Baixada',
+        },
+      ],
+    },
+  ];
+
+  const mappedRounds = mapDadosFutebolRoundFixtures(rounds, {
+    id: 3,
+    name: 'Brasileirão Série A',
+    season: 2026,
+  });
+  assert.equal(mappedRounds.fixtures[0].homeTeamAbbr, 'CAP');
+  assert.equal(
+    mappedRounds.fixtures[0].homeTeamCrestUrl,
+    'https://assets.dadosfutebol.com.br/escudos/athletico-pr.png'
+  );
+  assert.equal(mappedRounds.fixtures[0].awayTeamAbbr, 'SAO');
+  assert.equal(mappedRounds.fixtures[0].awayTeamCrestUrl, null);
+});
+

@@ -12,6 +12,7 @@ import type {
   RealStandingsGroup,
   RealStandingsRow,
 } from '../types/football';
+import { sanitizeVerifiedExternalCrestUrl } from '../config/clubRegistrySeed';
 
 export const DADOS_FUTEBOL_API_BASE = 'https://api.dadosfutebol.com.br/v1';
 
@@ -50,6 +51,13 @@ export interface DadosFutebolRawTeam {
   nome: string;
   sigla?: string | null;
   escudo_url?: string | null;
+}
+
+export interface CachedDadosFutebolTeamRecord {
+  id: number;
+  nome: string;
+  sigla: string | null;
+  escudoUrl: string | null;
 }
 
 export interface DadosFutebolRawCompetition {
@@ -297,8 +305,16 @@ export function mapDadosFutebolRoundFixtures(
         category: statusInfo.category,
         homeTeamId: match.time_mandante.id,
         homeTeamName: match.time_mandante.nome,
+        homeTeamAbbr: match.time_mandante.sigla?.trim() || null,
+        homeTeamCrestUrl: homeIsSpfc
+          ? null
+          : sanitizeVerifiedExternalCrestUrl(match.time_mandante.escudo_url),
         awayTeamId: match.time_visitante.id,
         awayTeamName: match.time_visitante.nome,
+        awayTeamAbbr: match.time_visitante.sigla?.trim() || null,
+        awayTeamCrestUrl: awayIsSpfc
+          ? null
+          : sanitizeVerifiedExternalCrestUrl(match.time_visitante.escudo_url),
         homeScore: typeof match.placar_mandante === 'number' ? match.placar_mandante : null,
         awayScore: typeof match.placar_visitante === 'number' ? match.placar_visitante : null,
         isSpfcHome: homeIsSpfc,
@@ -345,6 +361,10 @@ export function mapDadosFutebolStandings(
           position: row.posicao,
           teamId: row.time.id,
           clubName: row.time.nome,
+          teamAbbr: row.time.sigla?.trim() || null,
+          clubCrestUrl: isSpfc
+            ? null
+            : sanitizeVerifiedExternalCrestUrl(row.time.escudo_url),
           isSpfc,
           points: row.pontos,
           played: row.jogos,
@@ -354,6 +374,9 @@ export function mapDadosFutebolStandings(
           goalsFor: row.gols_pro,
           goalsAgainst: row.gols_contra,
           goalDifference: row.saldo,
+          winRate: typeof row.aproveitamento === 'number' ? row.aproveitamento : null,
+          positionChange:
+            typeof row.variacao_posicao === 'number' ? row.variacao_posicao : null,
           form:
             Array.isArray(row.ultimos_jogos) && row.ultimos_jogos.length > 0
               ? row.ultimos_jogos.map((r) => r.toUpperCase()).join('')
@@ -411,6 +434,7 @@ export function mapDadosFutebolLive(
   }
 
   const homeIsSpfc = isSaoPauloTeam(spfcLive.time_mandante);
+  const awayIsSpfc = isSaoPauloTeam(spfcLive.time_visitante);
   const seasonNum = Number(spfcLive.campeonato?.temporada) || new Date().getFullYear();
 
   const fixture: RealMatchFixture = {
@@ -428,8 +452,16 @@ export function mapDadosFutebolLive(
     category: 'live',
     homeTeamId: spfcLive.time_mandante.id,
     homeTeamName: spfcLive.time_mandante.nome,
+    homeTeamAbbr: spfcLive.time_mandante.sigla?.trim() || null,
+    homeTeamCrestUrl: homeIsSpfc
+      ? null
+      : sanitizeVerifiedExternalCrestUrl(spfcLive.time_mandante.escudo_url),
     awayTeamId: spfcLive.time_visitante.id,
     awayTeamName: spfcLive.time_visitante.nome,
+    awayTeamAbbr: spfcLive.time_visitante.sigla?.trim() || null,
+    awayTeamCrestUrl: awayIsSpfc
+      ? null
+      : sanitizeVerifiedExternalCrestUrl(spfcLive.time_visitante.escudo_url),
     homeScore: typeof spfcLive.placar_mandante === 'number' ? spfcLive.placar_mandante : 0,
     awayScore: typeof spfcLive.placar_visitante === 'number' ? spfcLive.placar_visitante : 0,
     isSpfcHome: homeIsSpfc,
@@ -549,6 +581,75 @@ export class DadosFutebolProvider {
       rateLimitLimit: this.lastRateLimitLimit,
       rateLimitRemaining: this.lastRateLimitRemaining,
     };
+  }
+
+  /**
+   * Read-only extraction of teams already stored in the local Dados Futebol cache
+   * (`standings_*` and `rounds_*`). Makes ZERO upstream API calls and never exposes
+   * an external crest URL for São Paulo FC.
+   */
+  getCachedTeamsSnapshot(): CachedDadosFutebolTeamRecord[] {
+    const byId = new Map<number, CachedDadosFutebolTeamRecord>();
+
+    const collectTeam = (team: DadosFutebolRawTeam | null | undefined) => {
+      if (!team || typeof team.id !== 'number' || team.id <= 0 || typeof team.nome !== 'string') {
+        return;
+      }
+      const spfc = isSaoPauloTeam(team);
+      const sigla = team.sigla?.trim() || null;
+      const escudoUrl = spfc ? null : sanitizeVerifiedExternalCrestUrl(team.escudo_url);
+      const existing = byId.get(team.id);
+      if (!existing) {
+        byId.set(team.id, {
+          id: team.id,
+          nome: team.nome.trim(),
+          sigla,
+          escudoUrl,
+        });
+        return;
+      }
+      if (!existing.sigla && sigla) {
+        existing.sigla = sigla;
+      }
+      if (!existing.escudoUrl && escudoUrl) {
+        existing.escudoUrl = escudoUrl;
+      }
+    };
+
+    for (const [key, entry] of this.cache.entries()) {
+      if (!entry || entry.httpStatus < 200 || entry.httpStatus >= 300 || !entry.data) {
+        continue;
+      }
+      if (key.startsWith('standings_')) {
+        const standing = entry.data as DadosFutebolRawStandingData;
+        if (Array.isArray(standing.classificacao)) {
+          for (const row of standing.classificacao) {
+            collectTeam(row?.time);
+          }
+        }
+        if (Array.isArray(standing.grupos)) {
+          for (const group of standing.grupos) {
+            if (Array.isArray(group?.classificacao)) {
+              for (const row of group.classificacao) {
+                collectTeam(row?.time);
+              }
+            }
+          }
+        }
+      } else if (key.startsWith('rounds_')) {
+        const rounds = entry.data as DadosFutebolRawRound[];
+        if (Array.isArray(rounds)) {
+          for (const round of rounds) {
+            for (const match of round?.partidas ?? []) {
+              collectTeam(match?.time_mandante);
+              collectTeam(match?.time_visitante);
+            }
+          }
+        }
+      }
+    }
+
+    return Array.from(byId.values()).sort((a, b) => a.id - b.id);
   }
 
   canRunManualRefresh(): boolean {

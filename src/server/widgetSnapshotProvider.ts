@@ -15,6 +15,7 @@ import {
   formatStatusPtBr,
   formatVenue,
 } from '../services/footballFormatters';
+import type { Agenda2027Payload, AgendaMatch2027 } from '../types/agenda';
 import type { FootballOverviewPayload, RealMatchFixture } from '../types/football';
 import type { NewsFeedPayload, VideosFeedPayload } from '../types/media';
 import type { ModuleId } from '../types/modules';
@@ -24,8 +25,10 @@ import type {
   WidgetMatchSummary,
   WidgetNewsItem,
   WidgetSlotStatus,
+  WidgetSourceState,
   WidgetVideoHighlight,
 } from '../types/widget';
+import { agenda2027Provider } from './agenda2027Provider';
 import { dadosFutebolProvider } from './dadosFutebolProvider';
 import { newsProvider } from './newsProvider';
 import { collectRuntimeSecrets, sanitizeJsonPayload } from './securityMiddleware';
@@ -59,6 +62,7 @@ export interface WidgetSnapshotSources {
   }) => Promise<FootballOverviewPayload>;
   getNews: (options?: { forceRefresh?: boolean }) => Promise<NewsFeedPayload>;
   getVideos: (options?: { forceRefresh?: boolean }) => Promise<VideosFeedPayload>;
+  getAgenda2027?: (options?: { forceRefresh?: boolean }) => Promise<Agenda2027Payload>;
 }
 
 export interface WidgetSnapshotResult {
@@ -184,6 +188,38 @@ function mapFixtureToWidgetSummary(
     venueLabel: formatVenue(fixture.venueName, fixture.venueCity),
     statusLabel: formatStatusPtBr(fixture.statusShort, fixture.elapsedMinutes),
     isSpfcHome: fixture.isSpfcHome,
+  };
+}
+
+function mapAgendaMatchToWidgetSummary(match: AgendaMatch2027): WidgetMatchSummary {
+  const isConfirmed = match.confirmationLevel === 'confirmed';
+  const kickoffLabel = match.kickoffIso ? formatMatchDatePtBr(match.kickoffIso) : null;
+  const round = kickoffLabel ? `${match.stageLabel} · ${kickoffLabel}` : match.stageLabel;
+
+  return {
+    fixtureId: null,
+    status: isConfirmed ? 'scheduled' : 'ready',
+    label: `${match.homeTeamName} × ${match.awayTeamName}`,
+    homeTeam: match.homeTeamName,
+    awayTeam: match.awayTeamName,
+    homeScore: null,
+    awayScore: null,
+    scoreLabel: null,
+    competition: match.competitionShortName,
+    round,
+    kickoffIso: match.kickoffIso,
+    venueLabel: formatVenue(match.venueName, match.venueCity),
+    statusLabel: isConfirmed
+      ? 'Confirmado oficialmente'
+      : match.confirmationLevel === 'partial'
+        ? 'Data e horário a definir'
+        : 'Ainda não divulgado',
+    isSpfcHome: match.isSpfcHome,
+    confirmationLevel: match.confirmationLevel,
+    squadCategory: match.squadCategory,
+    broadcastLabel: match.broadcast.isConfirmed ? match.broadcast.label : null,
+    broadcastDistribution: match.broadcast.distributionType,
+    sourceLabel: `${match.officialSource.organization} (Oficial)`,
   };
 }
 
@@ -323,6 +359,7 @@ export class WidgetSnapshotProvider {
       getFootballOverview: (opts) => dadosFutebolProvider.getCurrentOverview(opts),
       getNews: (opts) => newsProvider.getNews(opts),
       getVideos: (opts) => videosProvider.getVideos(opts),
+      getAgenda2027: (opts) => agenda2027Provider.getAgenda2027(opts),
     };
     const cacheDir = process.env.CACHE_DIR?.trim() || os.tmpdir();
     this.cacheFilePath = options?.disableDiskCache
@@ -426,10 +463,14 @@ export class WidgetSnapshotProvider {
 
     const run = (async (): Promise<WidgetSnapshotResult> => {
       const includeLive = this.isNearLiveWindow();
-      const [sportsRes, newsRes, videosRes] = await Promise.allSettled([
+      const agendaEnabled = typeof this.sources.getAgenda2027 === 'function';
+      const [sportsRes, newsRes, videosRes, agendaRes] = await Promise.allSettled([
         this.sources.getFootballOverview({ forceRefresh: false, includeLive }),
         this.sources.getNews({ forceRefresh: false }),
         this.sources.getVideos({ forceRefresh: false }),
+        agendaEnabled
+          ? this.sources.getAgenda2027!({ forceRefresh: false })
+          : Promise.resolve(null),
       ]);
 
       const sportsPayload =
@@ -444,9 +485,13 @@ export class WidgetSnapshotProvider {
         videosRes.status === 'fulfilled' && videosRes.value?.status === 'ready'
           ? videosRes.value
           : null;
+      const agendaPayload =
+        agendaEnabled && agendaRes.status === 'fulfilled' && agendaRes.value?.status === 'ready'
+          ? agendaRes.value
+          : null;
 
       const prev = this.lastValidSnapshot;
-      const anyFreshReady = Boolean(sportsPayload || newsPayload || videosPayload);
+      const anyFreshReady = Boolean(sportsPayload || newsPayload || videosPayload || agendaPayload);
 
       // Total outage of all 3 upstream sources: preserve last valid snapshot if available
       if (!anyFreshReady) {
@@ -748,10 +793,61 @@ export class WidgetSnapshotProvider {
         };
       }
 
+      // Enrich nextMatch & seasonPhase with confirmed official 2027 schedule when 2026 has no upcoming fixtures
+      let agenda2027Summary: GlanceSnapshotPayloadV2['agenda2027Summary'] = undefined;
+      let agendaSourceState: WidgetSourceState | undefined = undefined;
+
+      if (agendaPayload) {
+        const nextConfirmedSummary = agendaPayload.nextConfirmedMatch
+          ? mapAgendaMatchToWidgetSummary(agendaPayload.nextConfirmedMatch)
+          : null;
+        const nextProfessionalSummary = agendaPayload.nextProfessionalMatch
+          ? mapAgendaMatchToWidgetSummary(agendaPayload.nextProfessionalMatch)
+          : null;
+        const nextSub20Summary = agendaPayload.nextSub20Match
+          ? mapAgendaMatchToWidgetSummary(agendaPayload.nextSub20Match)
+          : null;
+
+        agenda2027Summary = {
+          nextConfirmedMatch: nextConfirmedSummary,
+          nextProfessionalMatch: nextProfessionalSummary,
+          nextSub20Match: nextSub20Summary,
+          confirmedCount: agendaPayload.matches.filter((m) => m.confirmationLevel === 'confirmed')
+            .length,
+          partialCount: agendaPayload.matches.filter((m) => m.confirmationLevel === 'partial')
+            .length,
+          competitionsCount: agendaPayload.competitions.length,
+        };
+
+        agendaSourceState = {
+          status: 'ready',
+          provider: 'Agenda Oficial 2027 (FPF / SPFC / CBF)',
+          updatedAtIso: agendaPayload.generatedAtIso,
+        };
+
+        // Only populate nextMatch from Agenda 2027 if it is officially confirmed (never partial/unannounced)
+        if (!nextMatch && nextConfirmedSummary) {
+          nextMatch = nextConfirmedSummary;
+          if (seasonPhase === 'off_season' || seasonPhase === 'unavailable') {
+            seasonPhase = 'pre_season';
+          }
+        }
+      } else if (agendaEnabled && prev?.agenda2027Summary) {
+        agenda2027Summary = prev.agenda2027Summary;
+        agendaSourceState = prev.sources.agenda2027
+          ? { ...prev.sources.agenda2027, status: 'stale' }
+          : {
+              status: 'stale',
+              provider: 'Agenda Oficial 2027 (FPF / SPFC / CBF)',
+              updatedAtIso: null,
+            };
+      }
+
       const sourceStates = [
         sportsSourceState.status,
         newsSourceState.status,
         videosSourceState.status,
+        ...(agendaSourceState ? [agendaSourceState.status] : []),
       ];
       const allReady = sourceStates.every((s) => s === 'ready');
       const usedPreservedFallback = sourceStates.some((s) => s === 'stale');
@@ -760,12 +856,21 @@ export class WidgetSnapshotProvider {
         sportsSourceState.updatedAtIso,
         newsSourceState.updatedAtIso,
         videosSourceState.updatedAtIso,
+        agendaSourceState?.updatedAtIso,
       ]);
 
       const allFromProviderCache =
         (sportsPayload ? sportsPayload.meta.fromCache : true) &&
         (newsPayload ? newsPayload.fromCache : true) &&
-        (videosPayload ? videosPayload.fromCache : true);
+        (videosPayload ? videosPayload.fromCache : true) &&
+        (agendaPayload ? agendaPayload.meta.fromCache : true);
+
+      const sourcesBlock: GlanceSnapshotPayloadV2['sources'] = {
+        sports: sportsSourceState,
+        news: newsSourceState,
+        videos: videosSourceState,
+        ...(agendaSourceState ? { agenda2027: agendaSourceState } : {}),
+      };
 
       const payload = sanitizeJsonPayload<GlanceSnapshotPayloadV2>(
         {
@@ -785,11 +890,8 @@ export class WidgetSnapshotProvider {
           headlineNews,
           secondaryNews,
           featuredVideo,
-          sources: {
-            sports: sportsSourceState,
-            news: newsSourceState,
-            videos: videosSourceState,
-          },
+          ...(agenda2027Summary ? { agenda2027Summary } : {}),
+          sources: sourcesBlock,
           meta: {
             fromCache: allFromProviderCache,
             preservedLastValid: usedPreservedFallback,

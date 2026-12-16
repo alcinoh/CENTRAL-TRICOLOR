@@ -46,22 +46,21 @@ const THEME_OPTIONS: readonly { id: WidgetThemeVariant; label: string }[] = [
 
 export function WidgetModule({ syncState }: WidgetModuleProps) {
   const { preferences, updatePreferences, resetPreferences } = useWidgetPreferences();
-  const { overview, isLoadingOverview } = useFootballData();
+  const { agenda2027, overview, isLoadingOverview } = useFootballData();
   const [bridgeFeedback, setBridgeFeedback] = useState<string | null>(null);
 
   const mod = MODULE_BY_ID.widget;
   const bridge = useMemo(() => createAndroidBridge(), []);
 
   const snapshotPayload = useMemo(
-    () => buildGlanceWidgetSnapshot(preferences, syncState.lastCheckedAtIso, overview),
-    [preferences, syncState.lastCheckedAtIso, overview]
+    () => buildGlanceWidgetSnapshot(preferences, syncState.lastCheckedAtIso, overview, agenda2027),
+    [preferences, syncState.lastCheckedAtIso, overview, agenda2027]
   );
 
-  const featuredFixture =
-    (overview?.live.isLive ? overview.live.fixture : null) ??
-    overview?.upcomingFixtures[0] ??
-    overview?.recentResults[0] ??
-    null;
+  const liveFixture = overview?.live.isLive ? overview.live.fixture : null;
+  const upcoming2026 = overview?.upcomingFixtures[0] ?? null;
+  const confirmed2027 = !liveFixture && !upcoming2026 ? (agenda2027?.nextConfirmedMatch ?? null) : null;
+  const featuredFixture = liveFixture ?? upcoming2026 ?? overview?.recentResults[0] ?? null;
 
   const primaryStanding = overview?.spfcPrimaryStanding ?? null;
   const isSeasonEnded =
@@ -79,22 +78,30 @@ export function WidgetModule({ syncState }: WidgetModuleProps) {
     snapshotPayload.nextMatch.status === 'ready'
       ? 'Ao vivo'
       : snapshotPayload.nextMatch.status === 'scheduled'
-        ? 'Próximo jogo'
+        ? confirmed2027
+          ? `Próximo jogo · ${confirmed2027.squadCategory === 'sub20' ? 'Sub-20' : '2027'}`
+          : 'Próximo jogo'
         : snapshotPayload.nextMatch.status === 'finished'
           ? `Último jogo · ${seasonDisplayLabel}`
           : 'Próximo jogo';
 
-  const compactMatchOpponent = featuredFixture
-    ? featuredFixture.isSpfcHome
-      ? `SPFC × ${featuredFixture.awayTeamName}`
-      : `${featuredFixture.homeTeamName} × SPFC`
-    : 'SPFC × Adversário';
+  const compactMatchOpponent = confirmed2027
+    ? confirmed2027.isSpfcHome
+      ? `SPFC × ${confirmed2027.awayTeamName}`
+      : `${confirmed2027.homeTeamName} × SPFC`
+    : featuredFixture
+      ? featuredFixture.isSpfcHome
+        ? `SPFC × ${featuredFixture.awayTeamName}`
+        : `${featuredFixture.homeTeamName} × SPFC`
+      : 'SPFC × Adversário';
 
-  const compactRightValue = featuredFixture
-    ? featuredFixture.category === 'scheduled'
-      ? formatMatchTimePtBr(featuredFixture.kickoffIso)
-      : `${featuredFixture.homeScore ?? 0} × ${featuredFixture.awayScore ?? 0}`
-    : '— : —';
+  const compactRightValue = confirmed2027
+    ? (confirmed2027.timeBrasilia ?? '— : —')
+    : featuredFixture
+      ? featuredFixture.category === 'scheduled'
+        ? formatMatchTimePtBr(featuredFixture.kickoffIso)
+        : `${featuredFixture.homeScore ?? 0} × ${featuredFixture.awayScore ?? 0}`
+      : '— : —';
 
   const handleDispatchTest = () => {
     const result = bridge.pushWidgetSnapshot(snapshotPayload);
@@ -139,7 +146,7 @@ export function WidgetModule({ syncState }: WidgetModuleProps) {
                 Preferências Jetpack Glance
               </h2>
               <p className="text-xs text-zinc-400">
-                Persistidas localmente e sincronizadas com os dados reais de {seasonDisplayLabel}
+                Persistidas localmente · Agenda Oficial 2027 e resumo final de {seasonDisplayLabel}
               </p>
             </div>
             <button
@@ -312,9 +319,11 @@ export function WidgetModule({ syncState }: WidgetModuleProps) {
                     </span>
                   </div>
                   <span className="font-mono text-[10px] text-zinc-400">
-                    {overview?.activeSeason
-                      ? formatSeasonLabelPtBr(overview.activeSeason, isSeasonEnded)
-                      : preferences.size}
+                    {confirmed2027
+                      ? 'Agenda 2027'
+                      : overview?.activeSeason
+                        ? formatSeasonLabelPtBr(overview.activeSeason, isSeasonEnded)
+                        : preferences.size}
                   </span>
                 </div>
 

@@ -38,8 +38,12 @@ export interface RealMatchFixture {
   category: 'scheduled' | 'live' | 'finished';
   homeTeamId: number;
   homeTeamName: string;
+  homeTeamAbbr?: string | null;
+  homeTeamCrestUrl?: string | null;
   awayTeamId: number;
   awayTeamName: string;
+  awayTeamAbbr?: string | null;
+  awayTeamCrestUrl?: string | null;
   homeScore: number | null;
   awayScore: number | null;
   isSpfcHome: boolean;
@@ -91,6 +95,8 @@ export interface RealStandingsRow {
   position: number;
   teamId: number;
   clubName: string;
+  teamAbbr?: string | null;
+  clubCrestUrl?: string | null;
   isSpfc: boolean;
   points: number;
   played: number;
@@ -100,6 +106,8 @@ export interface RealStandingsRow {
   goalsFor: number;
   goalsAgainst: number;
   goalDifference: number;
+  winRate?: number | null;
+  positionChange?: number | null;
   form: string | null;
   description: string | null;
 }

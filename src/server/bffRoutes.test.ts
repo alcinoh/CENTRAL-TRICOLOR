@@ -3,6 +3,10 @@ import http from 'node:http';
 import test from 'node:test';
 import type { FootballOverviewPayload } from '../types/football';
 import type { NewsFeedPayload, VideosFeedPayload } from '../types/media';
+import { OFFICIAL_SPFC_CREST_PATH } from '../config/clubRegistrySeed';
+import { Agenda2027Provider } from './agenda2027Provider';
+import { ClubRegistryService } from './clubRegistry';
+import { Competitions2027Provider } from './competitions2027Provider';
 import { createApiApp } from './createApp';
 import { WidgetSnapshotProvider } from './widgetSnapshotProvider';
 
@@ -421,3 +425,287 @@ test('BFF enforces HTTPS in production for non-localhost hosts and can hide publ
     await close();
   }
 });
+
+test('BFF exposes GET /api/agenda/2027 with official 2027 data and rejects invalid query params', async () => {
+  const agendaProvider = new Agenda2027Provider({
+    disableDiskCache: true,
+    now: () => Date.parse('2026-12-16T12:00:00-03:00'),
+    fetchSecondary2027: async () => ({
+      checked: true,
+      has2027Coverage: false,
+      sourceLabel: 'Mock Dados Futebol',
+      fixtures: [],
+    }),
+    getNewsFeed: async () => makeMockNews(),
+  });
+
+  const app = createApiApp({
+    env: { NODE_ENV: 'test' },
+    isProduction: false,
+    agenda2027: agendaProvider,
+  });
+
+  const { baseUrl, close } = await startTestServer(app);
+  try {
+    const res = await fetch(`${baseUrl}/api/agenda/2027`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const json = await res.json();
+    assert.equal(json.season, 2027);
+    assert.equal(json.competitions.length, 3);
+    assert.equal(json.matches.length, 11);
+    assert.equal(json.nextConfirmedMatch.homeTeamName, 'São Paulo');
+    assert.equal(json.nextConfirmedMatch.awayTeamName, 'Quixadá');
+    assert.equal(json.nextConfirmedMatch.broadcast.label, 'Cazé TV / YouTube');
+
+    const badParam = await fetch(`${baseUrl}/api/agenda/2027?unknown=1`);
+    assert.equal(badParam.status, 400);
+
+    const badRefresh = await fetch(`${baseUrl}/api/agenda/2027?refresh=maybe`);
+    assert.equal(badRefresh.status, 400);
+  } finally {
+    await close();
+  }
+});
+
+test('BFF exposes GET /api/clubs/registry with ETag, 304 Not Modified, query validation, and zero secret leaks', async () => {
+  const clubRegistry = new ClubRegistryService({
+    disableDiskCache: true,
+    now: () => Date.parse('2026-12-16T12:00:00.000Z'),
+    getCachedDadosFutebolTeams: () => [
+      {
+        id: 6,
+        nome: 'São Paulo',
+        sigla: 'SAO',
+        escudoUrl: 'https://assets.dadosfutebol.com.br/escudos/sao-paulo.png',
+      },
+      {
+        id: 21,
+        nome: 'Mirassol',
+        sigla: 'MIR',
+        escudoUrl: 'https://assets.dadosfutebol.com.br/escudos/mirassol.png',
+      },
+    ],
+  });
+
+  const app = createApiApp({
+    env: {
+      NODE_ENV: 'test',
+      DADOS_FUTEBOL_TOKEN: CANARY_DADOS_TOKEN,
+      API_FOOTBALL_KEY: CANARY_APIFOOTBALL_KEY,
+    },
+    isProduction: false,
+    clubRegistry,
+  });
+
+  const { baseUrl, close } = await startTestServer(app);
+  try {
+    const res = await fetch(`${baseUrl}/api/clubs/registry`);
+    assert.equal(res.status, 200);
+    const etag = res.headers.get('etag');
+    const cacheControl = res.headers.get('cache-control');
+    assert.ok(etag && etag.startsWith('W/"ct-clubs-v1-'));
+    assert.match(cacheControl ?? '', /max-age=/);
+
+    const rawText = await res.text();
+    assert.equal(rawText.includes(CANARY_DADOS_TOKEN), false);
+    assert.equal(rawText.includes(CANARY_APIFOOTBALL_KEY), false);
+
+    const json = JSON.parse(rawText);
+    assert.equal(json.schemaVersion, '1.0');
+    assert.equal(json.meta.upstreamCallsMade, 0);
+    const spfc = json.clubs.find((c: { canonicalId: string }) => c.canonicalId === 'sao-paulo');
+    const mirassol = json.clubs.find((c: { canonicalId: string }) => c.canonicalId === 'mirassol');
+    assert.equal(spfc.crestUrl, OFFICIAL_SPFC_CREST_PATH);
+    assert.equal(spfc.crestSource, 'local_official_spfc');
+    assert.equal(mirassol.crestUrl, 'https://assets.dadosfutebol.com.br/escudos/mirassol.png');
+
+    // If-None-Match returns HTTP 304 Not Modified with empty body
+    const res304 = await fetch(`${baseUrl}/api/clubs/registry`, {
+      headers: { 'If-None-Match': etag },
+    });
+    assert.equal(res304.status, 304);
+    assert.equal(res304.headers.get('etag'), etag);
+    assert.equal(await res304.text(), '');
+
+    // Rejects unknown query parameters and invalid refresh flag
+    const badParam = await fetch(`${baseUrl}/api/clubs/registry?unknown=1`);
+    assert.equal(badParam.status, 400);
+
+    const badRefresh = await fetch(`${baseUrl}/api/clubs/registry?refresh=nope`);
+    assert.equal(badRefresh.status, 400);
+  } finally {
+    await close();
+  }
+});
+
+test('BFF exposes /api/competitions/2027 routes with ETag, 304 Not Modified, strict param validation, 404 for unknown match, zero secret leaks, and preserves Widget Snapshot v2.0', async () => {
+  const nowMs = Date.parse('2026-12-16T15:00:00-03:00');
+  const agendaProvider = new Agenda2027Provider({
+    disableDiskCache: true,
+    now: () => nowMs,
+    fetchSecondary2027: async () => ({
+      checked: true,
+      has2027Coverage: false,
+      sourceLabel: 'Mock Dados Futebol',
+      fixtures: [],
+    }),
+    getNewsFeed: async () => makeMockNews(),
+  });
+
+  const clubRegistry = new ClubRegistryService({
+    disableDiskCache: true,
+    now: () => nowMs,
+    getCachedDadosFutebolTeams: () => [
+      {
+        id: 6,
+        nome: 'São Paulo',
+        sigla: 'SAO',
+        escudoUrl: 'https://assets.dadosfutebol.com.br/escudos/sao-paulo.png',
+      },
+      {
+        id: 21,
+        nome: 'Mirassol',
+        sigla: 'MIR',
+        escudoUrl: 'https://assets.dadosfutebol.com.br/escudos/mirassol.png',
+      },
+    ],
+  });
+
+  const competitions2027 = new Competitions2027Provider({
+    disableDiskCache: true,
+    now: () => nowMs,
+    agenda2027: agendaProvider,
+    clubRegistry,
+    fetchSecondary2027: async () => ({
+      checked: true,
+      has2027Coverage: false,
+      status: 'no_2027_coverage',
+      lastHttpStatus: 200,
+      errorMessage: null,
+      sourceLabel: `Mock Dados Futebol ${CANARY_DADOS_TOKEN}`,
+      upstreamCallsMade: 0,
+      matches: [],
+    }),
+  });
+
+  const widgetSnapshot = new WidgetSnapshotProvider({
+    disableDiskCache: true,
+    now: () => nowMs,
+    getSecrets: () => [CANARY_DADOS_TOKEN, CANARY_APIFOOTBALL_KEY],
+    sources: {
+      getFootballOverview: async () => makeMockSports(),
+      getNews: async () => makeMockNews(),
+      getVideos: async () => makeMockVideos(),
+    },
+  });
+
+  const app = createApiApp({
+    env: {
+      NODE_ENV: 'test',
+      DADOS_FUTEBOL_TOKEN: CANARY_DADOS_TOKEN,
+      API_FOOTBALL_KEY: CANARY_APIFOOTBALL_KEY,
+    },
+    isProduction: false,
+    agenda2027: agendaProvider,
+    clubRegistry,
+    competitions2027,
+    widgetSnapshot,
+  });
+
+  const { baseUrl, close } = await startTestServer(app);
+  try {
+    // 1. GET /api/competitions/2027
+    const overviewRes = await fetch(`${baseUrl}/api/competitions/2027`);
+    assert.equal(overviewRes.status, 200);
+    const overviewEtag = overviewRes.headers.get('etag');
+    assert.ok(overviewEtag && overviewEtag.startsWith('W/"ct-comp27-overview-v1-'));
+    assert.match(overviewRes.headers.get('cache-control') ?? '', /max-age=/);
+
+    const overviewText = await overviewRes.text();
+    assert.equal(overviewText.includes(CANARY_DADOS_TOKEN), false);
+    assert.equal(overviewText.includes(CANARY_APIFOOTBALL_KEY), false);
+
+    const overviewJson = JSON.parse(overviewText);
+    assert.equal(overviewJson.schemaVersion, '1.0');
+    assert.equal(overviewJson.season, 2027);
+    assert.equal(overviewJson.competitions.length, 3);
+    assert.equal(overviewJson.competitions[0].id, 'copinha-2027');
+    assert.equal(overviewJson.competitions[0].availabilityStatus, 'fixtures_available');
+    assert.equal(overviewJson.competitions[1].id, 'paulistao-2027');
+    assert.equal(overviewJson.competitions[1].availabilityStatus, 'partially_available');
+    assert.equal(overviewJson.competitions[2].id, 'brasileirao-2027');
+    assert.equal(overviewJson.competitions[2].availabilityStatus, 'not_started');
+
+    // 304 Not Modified on overview
+    const overview304 = await fetch(`${baseUrl}/api/competitions/2027`, {
+      headers: { 'If-None-Match': overviewEtag },
+    });
+    assert.equal(overview304.status, 304);
+    assert.equal(await overview304.text(), '');
+
+    // 2. GET /api/competitions/2027/:competitionId
+    const copinhaRes = await fetch(`${baseUrl}/api/competitions/2027/copinha-2027`);
+    assert.equal(copinhaRes.status, 200);
+    const copinhaEtag = copinhaRes.headers.get('etag');
+    assert.ok(copinhaEtag && copinhaEtag.startsWith('W/"ct-comp27-copinha-2027-v1-'));
+    const copinhaJson = await copinhaRes.json();
+    assert.equal(copinhaJson.competition.id, 'copinha-2027');
+    assert.equal(copinhaJson.matches.length, 3);
+    assert.equal(copinhaJson.standings.available, false);
+    assert.equal(copinhaJson.standings.overall.length, 0);
+
+    const copinha304 = await fetch(`${baseUrl}/api/competitions/2027/copinha-2027`, {
+      headers: { 'If-None-Match': copinhaEtag },
+    });
+    assert.equal(copinha304.status, 304);
+
+    // Invalid competitionId returns 400
+    const badComp = await fetch(`${baseUrl}/api/competitions/2027/libertadores-2027`);
+    assert.equal(badComp.status, 400);
+
+    // 3. GET /api/competitions/2027/matches/:matchId
+    const matchRes = await fetch(
+      `${baseUrl}/api/competitions/2027/matches/copinha-2027-g15-r1-spfc-quixada`
+    );
+    assert.equal(matchRes.status, 200);
+    const matchEtag = matchRes.headers.get('etag');
+    assert.ok(matchEtag && matchEtag.startsWith('W/"ct-comp27-match-v1-'));
+    const matchJson = await matchRes.json();
+    assert.equal(matchJson.match.id, 'copinha-2027-g15-r1-spfc-quixada');
+    assert.equal(matchJson.match.homeTeam.crestUrl, OFFICIAL_SPFC_CREST_PATH);
+    assert.equal(matchJson.match.awayTeam.canonicalId, 'quixada');
+
+    const match304 = await fetch(
+      `${baseUrl}/api/competitions/2027/matches/copinha-2027-g15-r1-spfc-quixada`,
+      { headers: { 'If-None-Match': matchEtag } }
+    );
+    assert.equal(match304.status, 304);
+
+    // Valid format but non-existent match returns 404
+    const missingMatch = await fetch(
+      `${baseUrl}/api/competitions/2027/matches/copinha-2027-nao-existe-99`
+    );
+    assert.equal(missingMatch.status, 404);
+
+    // Malformed matchId returns 400
+    const badMatchId = await fetch(`${baseUrl}/api/competitions/2027/matches/bad!id`);
+    assert.equal(badMatchId.status, 400);
+
+    // Unknown query parameter returns 400
+    const badQuery = await fetch(`${baseUrl}/api/competitions/2027?evil=1`);
+    assert.equal(badQuery.status, 400);
+
+    // 4. Confirm Widget Snapshot v2.0 stays 100% compatible
+    const widgetRes = await fetch(`${baseUrl}/api/widget/snapshot`);
+    assert.equal(widgetRes.status, 200);
+    const widgetJson = await widgetRes.json();
+    assert.equal(widgetJson.schemaVersion, '2.0');
+    assert.equal(widgetJson.dataStatus, 'ready');
+  } finally {
+    await close();
+  }
+});
+
+
+

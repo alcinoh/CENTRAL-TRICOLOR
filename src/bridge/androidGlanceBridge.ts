@@ -6,6 +6,7 @@ import {
   formatStatusPtBr,
   formatVenue,
 } from '../services/footballFormatters';
+import type { Agenda2027Payload } from '../types/agenda';
 import type { FootballOverviewPayload } from '../types/football';
 import type { ModuleId } from '../types/modules';
 import type {
@@ -37,11 +38,12 @@ export function buildDeepLinksMap(): Record<ModuleId, string> {
 export function buildGlanceWidgetSnapshot(
   preferences: WidgetPreferences,
   nowIso: string | null = null,
-  overview: FootballOverviewPayload | null = null
+  overview: FootballOverviewPayload | null = null,
+  agenda2027: Agenda2027Payload | null = null
 ): GlanceSnapshotPayload {
   const deepLinks = buildDeepLinksMap();
 
-  if (!overview) {
+  if (!overview && !agenda2027) {
     return {
       schemaVersion: '1.1',
       clubCode: 'SPFC',
@@ -80,7 +82,7 @@ export function buildGlanceWidgetSnapshot(
     };
   }
 
-  if (overview.status === 'unavailable') {
+  if (overview && overview.status === 'unavailable' && !agenda2027) {
     return {
       schemaVersion: '1.1',
       clubCode: 'SPFC',
@@ -119,80 +121,112 @@ export function buildGlanceWidgetSnapshot(
     };
   }
 
-  const liveFixture = overview.live.isLive ? overview.live.fixture : null;
-  const upcomingFixture = overview.upcomingFixtures[0] ?? null;
-  const latestResult = overview.recentResults[0] ?? null;
+  const liveFixture = overview?.status === 'ready' && overview.live.isLive ? overview.live.fixture : null;
+  const upcomingFixture = overview?.status === 'ready' ? (overview.upcomingFixtures[0] ?? null) : null;
+  const latestResult = overview?.status === 'ready' ? (overview.recentResults[0] ?? null) : null;
+  const confirmedAgendaMatch = agenda2027?.nextConfirmedMatch ?? null;
+
+  const useAgenda2027ForNextMatch = Boolean(!liveFixture && !upcomingFixture && confirmedAgendaMatch);
   const featured = liveFixture ?? upcomingFixture ?? latestResult;
 
   const isSeasonEnded =
-    Boolean(overview.isSeasonEnded) ||
+    Boolean(overview?.isSeasonEnded) ||
     (!liveFixture && !upcomingFixture && Boolean(latestResult));
 
-  const competitionLabel = featured
-    ? `${formatCompetitionNamePtBr(featured.leagueName)} ${formatSeasonLabelPtBr(featured.season, isSeasonEnded)}`
-    : null;
+  const competitionLabel = useAgenda2027ForNextMatch && confirmedAgendaMatch
+    ? confirmedAgendaMatch.competitionShortName
+    : featured
+      ? `${formatCompetitionNamePtBr(featured.leagueName)} ${formatSeasonLabelPtBr(featured.season, isSeasonEnded)}`
+      : null;
 
   const featuredScoreLabel =
-    featured && featured.category !== 'scheduled'
+    !useAgenda2027ForNextMatch && featured && featured.category !== 'scheduled'
       ? `${featured.homeScore ?? 0} × ${featured.awayScore ?? 0}`
       : null;
 
-  const featuredLabel = featured
-    ? featuredScoreLabel
-      ? `${featured.homeTeamName} ${featuredScoreLabel} ${featured.awayTeamName}`
-      : `${featured.homeTeamName} × ${featured.awayTeamName}`
-    : 'Nenhuma partida registrada na temporada atual';
+  const featuredLabel = useAgenda2027ForNextMatch && confirmedAgendaMatch
+    ? `${confirmedAgendaMatch.homeTeamName} × ${confirmedAgendaMatch.awayTeamName}`
+    : featured
+      ? featuredScoreLabel
+        ? `${featured.homeTeamName} ${featuredScoreLabel} ${featured.awayTeamName}`
+        : `${featured.homeTeamName} × ${featured.awayTeamName}`
+      : 'Nenhuma partida registrada na temporada atual';
 
   const nextMatchStatus = liveFixture
     ? 'ready'
-    : upcomingFixture
+    : upcomingFixture || useAgenda2027ForNextMatch
       ? 'scheduled'
       : latestResult
         ? 'finished'
         : 'unavailable';
 
-  const broadcastLabel = preferences.showBroadcastSlot
-    ? 'Grade de emissoras não fornecida pela API gratuita'
-    : null;
+  const broadcastLabel = !preferences.showBroadcastSlot
+    ? null
+    : useAgenda2027ForNextMatch && confirmedAgendaMatch
+      ? confirmedAgendaMatch.broadcast.isConfirmed
+        ? `${confirmedAgendaMatch.broadcast.label} (${confirmedAgendaMatch.broadcast.distributionLabel})`
+        : 'Transmissão ainda não divulgada'
+      : 'Grade de emissoras não fornecida pela API gratuita';
 
   const liveSummaryLabel = liveFixture
     ? `${liveFixture.homeTeamName} ${liveFixture.homeScore ?? 0} × ${liveFixture.awayScore ?? 0} ${liveFixture.awayTeamName} (${formatStatusPtBr(liveFixture.statusShort, liveFixture.elapsedMinutes)})`
     : 'Sem partida do SPFC ao vivo';
 
-  const standing = overview.spfcPrimaryStanding;
+  const standing = overview?.status === 'ready' ? overview.spfcPrimaryStanding : null;
   const standingLabel = !preferences.showStandingsSlot
     ? 'Oculto nas preferências do widget'
     : standing
       ? `${standing.position}º lugar · ${standing.points} pts · ${standing.played} J (${formatCompetitionNamePtBr(standing.leagueName)} ${formatSeasonLabelPtBr(standing.season, isSeasonEnded)})`
       : 'Classificação indisponível no momento';
 
-  const generatedAt = nowIso ?? overview.meta.fetchedAtIso;
+  const generatedAt = nowIso ?? overview?.meta.fetchedAtIso ?? agenda2027?.generatedAtIso ?? null;
 
   return {
     schemaVersion: '1.1',
     clubCode: 'SPFC',
     generatedAtIso: generatedAt,
-    season: overview.activeSeason,
-    sourceLabel: overview.sourceLabel ?? 'API Dados Futebol (Plano Gratuito)',
+    season: useAgenda2027ForNextMatch ? 2027 : (overview?.activeSeason ?? 2027),
+    sourceLabel: useAgenda2027ForNextMatch
+      ? 'Agenda Oficial 2027 (FPF / SPFC / CBF) + API Dados Futebol'
+      : (overview?.sourceLabel ?? 'API Dados Futebol (Plano Gratuito)'),
     dataStatus: 'ready',
     preferences,
     nextMatch: {
       status: nextMatchStatus,
       label: featuredLabel,
       competition: competitionLabel,
-      round: featured?.leagueRound
-        ? `${featured.leagueRound}${featured.kickoffIso ? ` · ${formatMatchDatePtBr(featured.kickoffIso)}` : ''}`
-        : featured?.kickoffIso
-          ? formatMatchDatePtBr(featured.kickoffIso)
-          : null,
-      kickoffIso: featured?.kickoffIso ?? null,
+      round: useAgenda2027ForNextMatch && confirmedAgendaMatch
+        ? `${confirmedAgendaMatch.stageLabel}${
+            confirmedAgendaMatch.kickoffIso
+              ? ` · ${formatMatchDatePtBr(confirmedAgendaMatch.kickoffIso)}`
+              : ''
+          }`
+        : featured?.leagueRound
+          ? `${featured.leagueRound}${featured.kickoffIso ? ` · ${formatMatchDatePtBr(featured.kickoffIso)}` : ''}`
+          : featured?.kickoffIso
+            ? formatMatchDatePtBr(featured.kickoffIso)
+            : null,
+      kickoffIso: useAgenda2027ForNextMatch && confirmedAgendaMatch
+        ? confirmedAgendaMatch.kickoffIso
+        : (featured?.kickoffIso ?? null),
       scoreLabel: featuredScoreLabel,
-      venueLabel: featured ? formatVenue(featured.venueName, featured.venueCity) : null,
+      venueLabel: useAgenda2027ForNextMatch && confirmedAgendaMatch
+        ? formatVenue(confirmedAgendaMatch.venueName, confirmedAgendaMatch.venueCity)
+        : featured
+          ? formatVenue(featured.venueName, featured.venueCity)
+          : null,
       broadcastLabel,
+      ...(useAgenda2027ForNextMatch && confirmedAgendaMatch
+        ? {
+            confirmationLevel: confirmedAgendaMatch.confirmationLevel,
+            squadCategory: confirmedAgendaMatch.squadCategory,
+            sourceLabel: `${confirmedAgendaMatch.officialSource.organization} (Oficial)`,
+          }
+        : {}),
     },
     liveMatch: {
       isActive: Boolean(liveFixture),
-      status: 'ready',
+      status: overview?.status === 'ready' ? 'ready' : 'unavailable',
       summaryLabel: liveSummaryLabel,
     },
     standingsSummary: {

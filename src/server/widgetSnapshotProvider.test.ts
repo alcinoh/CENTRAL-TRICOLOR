@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { FootballOverviewPayload, RealMatchFixture } from '../types/football';
 import type { NewsFeedPayload, RealNewsArticle, VideosFeedPayload } from '../types/media';
+import { Agenda2027Provider } from './agenda2027Provider';
 import {
   WidgetSnapshotProvider,
   buildWidgetCacheControl,
@@ -436,3 +437,50 @@ test('computeSnapshotEtag stays identical regardless of meta.fromCache flag', as
   });
   assert.equal(tagFresh, tagCached);
 });
+
+test('WidgetSnapshotProvider enriches nextMatch from confirmed Agenda 2027 while keeping v2.0 backwards compatibility and 2026 lastResult', async () => {
+  const agendaProvider = new Agenda2027Provider({
+    disableDiskCache: true,
+    now: () => FIXED_NOW_MS,
+    fetchSecondary2027: async () => ({
+      checked: true,
+      has2027Coverage: false,
+      sourceLabel: 'mock',
+      fixtures: [],
+    }),
+    getNewsFeed: async () => makeNewsPayload(),
+  });
+
+  const provider = new WidgetSnapshotProvider({
+    disableDiskCache: true,
+    now: () => FIXED_NOW_MS,
+    sources: {
+      getFootballOverview: async () => makeSportsOverview(),
+      getNews: async () => makeNewsPayload(),
+      getVideos: async () => makeVideosPayload(),
+      getAgenda2027: (opts) => agendaProvider.getAgenda2027(opts),
+    },
+  });
+
+  const result = await provider.getSnapshot();
+  assert.equal(result.httpStatus, 200);
+  assert.equal(result.payload.schemaVersion, '2.0');
+  assert.equal(result.payload.dataStatus, 'ready');
+  assert.equal(result.payload.seasonPhase, 'pre_season');
+  assert.equal(result.payload.nextMatch?.label, 'São Paulo × Quixadá');
+  assert.equal(result.payload.nextMatch?.competition, 'Copinha 2027');
+  assert.equal(result.payload.nextMatch?.confirmationLevel, 'confirmed');
+  assert.equal(result.payload.nextMatch?.squadCategory, 'sub20');
+  assert.equal(result.payload.nextMatch?.broadcastLabel, 'Cazé TV / YouTube');
+  assert.equal(result.payload.nextMatch?.broadcastDistribution, 'free_streaming');
+  assert.equal(result.payload.nextMatch?.venueLabel, 'Prof. Luiz Augusto de Oliveira · São Carlos');
+  assert.equal(result.payload.lastResult?.scoreLabel, '2 × 1');
+  assert.equal(result.payload.standingsSummary.position, 6);
+  assert.equal(result.payload.agenda2027Summary?.confirmedCount, 3);
+  assert.equal(result.payload.agenda2027Summary?.partialCount, 8);
+  assert.equal(result.payload.agenda2027Summary?.competitionsCount, 3);
+  assert.equal(result.payload.agenda2027Summary?.nextProfessionalMatch?.label, 'São Paulo × Mirassol');
+  assert.equal(result.payload.agenda2027Summary?.nextProfessionalMatch?.confirmationLevel, 'partial');
+  assert.equal(result.payload.sources.agenda2027?.status, 'ready');
+});
+

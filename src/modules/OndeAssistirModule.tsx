@@ -1,4 +1,4 @@
-import { Tv } from 'lucide-react';
+import { ExternalLink, FileText, Tv } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { MODULE_BY_ID } from '../config/navigation';
 import { BROADCAST_CATEGORIES } from '../config/sources';
@@ -6,6 +6,7 @@ import type { AutoRefreshState } from '../hooks/useAutoRefresh';
 import { useFootballData } from '../providers/FootballDataProvider';
 import {
   buildBroadcastMatchContext,
+  extractConfirmedAgenda2027Broadcasts,
   isTypicalRightsHolderForCompetition,
   resolveOfficialBroadcastCatalog,
 } from '../services/broadcastGuide';
@@ -16,6 +17,7 @@ import {
 } from '../services/footballFormatters';
 import { filterBroadcastPlatforms } from '../services/tricolorRepository';
 import type { BroadcastCategoryId } from '../types/domain';
+import { formatAgendaDatePtBr } from '../components/agenda/Agenda2027Section';
 import { SpfcCrest } from '../components/brand/SpfcCrest';
 import { DataStatusNotice } from '../components/common/DataStatusNotice';
 import { ModuleHeader } from '../components/common/ModuleHeader';
@@ -27,7 +29,8 @@ interface OndeAssistirModuleProps {
 
 export function OndeAssistirModule({ syncState }: OndeAssistirModuleProps) {
   const [selectedCategory, setSelectedCategory] = useState<BroadcastCategoryId>('todos');
-  const { overview, isLoadingOverview, overviewError, refreshOverview } = useFootballData();
+  const { agenda2027, overview, isLoadingOverview, overviewError, refreshOverview } =
+    useFootballData();
   const mod = MODULE_BY_ID['onde-assistir'];
 
   const visiblePlatforms = useMemo(
@@ -35,6 +38,10 @@ export function OndeAssistirModule({ syncState }: OndeAssistirModuleProps) {
     [selectedCategory]
   );
 
+  const confirmed2027Broadcasts = useMemo(
+    () => extractConfirmedAgenda2027Broadcasts(agenda2027),
+    [agenda2027]
+  );
   const matchContext = useMemo(() => buildBroadcastMatchContext(overview), [overview]);
   const broadcastCatalog = useMemo(
     () => resolveOfficialBroadcastCatalog(overview),
@@ -51,6 +58,92 @@ export function OndeAssistirModule({ syncState }: OndeAssistirModuleProps) {
         plannedIntegration={mod.plannedIntegration}
         syncState={syncState}
       />
+
+      {/* Officially Confirmed 2027 Broadcasts (Copinha 2027 · FPF) */}
+      {confirmed2027Broadcasts.length > 0 && (
+        <section
+          aria-label="Transmissões confirmadas da Agenda 2027"
+          data-testid="onde-assistir-agenda-2027"
+          className="space-y-4 rounded-2xl border border-white/10 bg-[#121216] p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/8 pb-3">
+            <div>
+              <h2 className="font-display-tricolor text-2xl font-bold text-white">
+                Transmissões confirmadas · Agenda 2027
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Grade oficial publicada pela FPF para a Copinha 2027 (Sub-20) · Paulistão 2027 e
+                Brasileirão 2027 ainda sem transmissões divulgadas
+              </p>
+            </div>
+            <span className="font-mono text-xs text-emerald-400 tabular-nums">
+              {confirmed2027Broadcasts.length} jogos confirmados
+            </span>
+          </div>
+
+          <ul className="divide-y divide-white/8">
+            {confirmed2027Broadcasts.map((item) => (
+              <li
+                key={item.matchId}
+                className="flex flex-col gap-3 py-4 first:pt-1 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 text-xs text-zinc-400">
+                    <span className="font-medium text-zinc-200">
+                      {item.competitionShortName} (Sub-20)
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{item.stageLabel}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono text-zinc-300 tabular-nums">
+                      {formatAgendaDatePtBr(item.dateIso)} · {item.timeBrasilia}
+                    </span>
+                  </div>
+                  <p className="text-sm font-semibold text-white">
+                    {item.homeTeamName} × {item.awayTeamName}
+                  </p>
+                  {item.venueLabel && <p className="text-xs text-zinc-400">{item.venueLabel}</p>}
+                </div>
+
+                <div className="flex flex-col items-start gap-1.5 sm:items-end">
+                  <p
+                    className={`text-sm font-semibold ${
+                      item.distributionType === 'free_streaming'
+                        ? 'text-emerald-400'
+                        : 'text-sky-300'
+                    }`}
+                  >
+                    {item.broadcastLabel}
+                  </p>
+                  <p className="text-xs text-zinc-400">{item.distributionLabel}</p>
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
+                    <a
+                      href={item.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 hover:text-[#E10600]"
+                    >
+                      <span>Fonte: {item.sourceOrganization}</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                    {item.documentUrl && (
+                      <a
+                        href={item.documentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 hover:text-[#E10600]"
+                      >
+                        <FileText className="h-3 w-3" aria-hidden="true" />
+                        <span>PDF oficial</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Real 2026 Match Reference + Honest Broadcast Availability */}
       {refMatch ? (

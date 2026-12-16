@@ -13,9 +13,12 @@ import {
 } from '../services/footballFormatters';
 import type { MatchesTabId } from '../types/domain';
 import type { RealMatchFixture } from '../types/football';
-import { SpfcCrest } from '../components/brand/SpfcCrest';
+import { Agenda2027Section } from '../components/agenda/Agenda2027Section';
+import { ClubCrest } from '../components/common/ClubCrest';
 import { DataStatusNotice } from '../components/common/DataStatusNotice';
 import { ModuleHeader } from '../components/common/ModuleHeader';
+import { Competitions2027Hub } from '../components/competitions/Competitions2027Hub';
+import { MatchDetail2027View } from '../components/competitions/MatchDetail2027View';
 
 interface JogosModuleProps {
   syncState: AutoRefreshState;
@@ -23,17 +26,7 @@ interface JogosModuleProps {
 
 const INITIAL_VISIBLE_COUNT = 15;
 
-function getTeamMonogram(teamName: string): string {
-  const parts = teamName
-    .replace(/[^A-Za-zÀ-ÿ0-9\s]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  }
-  return teamName.slice(0, 3).toUpperCase();
-}
+type JogosDatasetMode = 'agenda2027' | 'competicoes2027' | 'atual' | 'historico';
 
 function getSpfcOutcomeLabel(match: RealMatchFixture, clubId: number | null): string | null {
   if (match.category !== 'finished' || match.homeScore === null || match.awayScore === null) {
@@ -55,6 +48,13 @@ function getSpfcOutcomeLabel(match: RealMatchFixture, clubId: number | null): st
 
 export function JogosModule({ syncState }: JogosModuleProps) {
   const {
+    agenda2027,
+    isLoadingAgenda2027,
+    agenda2027Error,
+    refreshAgenda2027,
+    competitions2027Overview,
+    isLoadingCompetitions2027Overview,
+    loadCompetitions2027Overview,
     overview: currentOverview,
     isLoadingOverview: isLoadingCurrent,
     overviewError: currentError,
@@ -65,15 +65,24 @@ export function JogosModule({ syncState }: JogosModuleProps) {
     loadHistoricalOverview,
   } = useFootballData();
 
-  const [datasetMode, setDatasetMode] = useState<'atual' | 'historico'>('atual');
+  const [datasetMode, setDatasetMode] = useState<JogosDatasetMode>('agenda2027');
+  const [selectedMatchId2027, setSelectedMatchId2027] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<MatchesTabId>('proximos');
   const [userChangedTab, setUserChangedTab] = useState(false);
   const [selectedLeagueId, setSelectedLeagueId] = useState<number | 'todos'>('todos');
   const [showAllMatches, setShowAllMatches] = useState(false);
 
+  const isAgenda2027Mode = datasetMode === 'agenda2027';
+  const isCompetitions2027Mode = datasetMode === 'competicoes2027';
   const isHistoricalMode = datasetMode === 'historico';
   const overview = isHistoricalMode ? historicalOverview : currentOverview;
-  const isLoadingOverview = isHistoricalMode ? isLoadingHistoricalOverview : isLoadingCurrent;
+  const isLoadingOverview = isAgenda2027Mode
+    ? isLoadingAgenda2027
+    : isCompetitions2027Mode
+      ? isLoadingCompetitions2027Overview
+      : isHistoricalMode
+        ? isLoadingHistoricalOverview
+        : isLoadingCurrent;
   const overviewError = isHistoricalMode ? historicalOverviewError : currentError;
 
   const mod = MODULE_BY_ID.jogos;
@@ -114,11 +123,12 @@ export function JogosModule({ syncState }: JogosModuleProps) {
     }
   }, [isHistoricalMode, historicalOverview, isLoadingHistoricalOverview, loadHistoricalOverview]);
 
-  // Reset competition filter & pagination when switching between 2026 and historical archive
+  // Reset competition filter, pagination & match detail when switching dataset modes
   useEffect(() => {
     setSelectedLeagueId('todos');
     setUserChangedTab(false);
     setShowAllMatches(false);
+    setSelectedMatchId2027(null);
   }, [datasetMode]);
 
   // If the selected season has no upcoming fixtures (e.g. completed 2026 Brasileirão),
@@ -184,7 +194,11 @@ export function JogosModule({ syncState }: JogosModuleProps) {
   ];
 
   const handleManualRefresh = () => {
-    if (isHistoricalMode) {
+    if (isAgenda2027Mode) {
+      void refreshAgenda2027(true);
+    } else if (isCompetitions2027Mode) {
+      void loadCompetitions2027Overview(true);
+    } else if (isHistoricalMode) {
       void loadHistoricalOverview(true);
     } else {
       void refreshOverview(true);
@@ -196,74 +210,136 @@ export function JogosModule({ syncState }: JogosModuleProps) {
       <ModuleHeader
         title={mod.title}
         subtitle={
-          overview?.activeSeason
-            ? isHistoricalSeason
-              ? `Arquivo histórico separado (API-Football) — Temporada ${overview.activeSeason} (não misturado com 2026)`
-              : `Jogos reais do São Paulo FC na temporada ${activeSeasonLabel} · API Dados Futebol (Plano Gratuito)`
-            : mod.subtitle
+          selectedMatchId2027
+            ? 'Detalhes oficiais da partida selecionada na temporada 2027'
+            : isAgenda2027Mode
+              ? 'Calendário oficial 2027 do São Paulo FC (Copinha Sub-20, Paulistão 1ª fase e janela CBF do Brasileirão)'
+              : isCompetitions2027Mode
+                ? 'Central de Competições 2027 — Copinha, Paulistão e Brasileirão com jogos, resultados, grupos e classificação oficial'
+                : overview?.activeSeason
+                  ? isHistoricalSeason
+                    ? `Arquivo histórico separado (API-Football) — Temporada ${overview.activeSeason} (não misturado com 2026)`
+                    : `Resultados e partidas reais do São Paulo FC na temporada ${activeSeasonLabel} · API Dados Futebol`
+                  : mod.subtitle
         }
         plannedIntegration={
-          isHistoricalMode
-            ? 'API-Football · Arquivo histórico (2022–2024)'
-            : `API Dados Futebol · Temporada ${currentSeasonLabel} (cache 24h)`
+          isAgenda2027Mode
+            ? 'Agenda Oficial 2027 · FPF, SPFC e CBF'
+            : isCompetitions2027Mode
+              ? 'Central de Competições 2027 · BFF (ETag/304)'
+              : isHistoricalMode
+                ? 'API-Football · Arquivo histórico (2022–2024)'
+                : `API Dados Futebol · Temporada ${currentSeasonLabel} (cache 24h)`
         }
         syncState={{
           ...syncState,
           isChecking: isLoadingOverview,
-          lastCheckedAtIso: overview?.meta.fetchedAtIso ?? syncState.lastCheckedAtIso,
+          lastCheckedAtIso: isAgenda2027Mode
+            ? (agenda2027?.generatedAtIso ?? syncState.lastCheckedAtIso)
+            : isCompetitions2027Mode
+              ? (competitions2027Overview?.generatedAtIso ?? syncState.lastCheckedAtIso)
+              : (overview?.meta.fetchedAtIso ?? syncState.lastCheckedAtIso),
           triggerManualCheck: handleManualRefresh,
         }}
       />
 
-      {/* Strict Separation Switch: Current 2026 Season vs Historical Archive (2022–2024) */}
+      {/* Primary Module Navigation: Agenda 2027 | Competições 2027 | Resultados (2026) | Arquivo 2024 */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#121216] p-3">
         <div
           role="group"
-          aria-label="Selecionar base de temporadas"
-          className="inline-flex w-full rounded-xl bg-[#0D0D10] p-1 sm:w-auto"
+          aria-label="Selecionar visualização de jogos e competições"
+          className="grid w-full grid-cols-2 gap-1 rounded-xl bg-[#0D0D10] p-1 sm:inline-flex sm:w-auto"
         >
           <button
             type="button"
-            aria-pressed={!isHistoricalMode}
-            onClick={() => setDatasetMode('atual')}
-            className={`min-h-[40px] flex-1 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
-              !isHistoricalMode
+            aria-pressed={isAgenda2027Mode}
+            onClick={() => setDatasetMode('agenda2027')}
+            className={`min-h-[44px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+              isAgenda2027Mode
                 ? 'bg-[#E10600] text-white'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
-            Temporada {currentSeasonLabel}
+            Agenda 2027
+          </button>
+          <button
+            type="button"
+            aria-pressed={isCompetitions2027Mode}
+            data-testid="jogos-tab-competicoes2027"
+            onClick={() => setDatasetMode('competicoes2027')}
+            className={`min-h-[44px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+              isCompetitions2027Mode
+                ? 'bg-[#E10600] text-white'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            Competições 2027
+          </button>
+          <button
+            type="button"
+            aria-pressed={datasetMode === 'atual'}
+            onClick={() => setDatasetMode('atual')}
+            className={`min-h-[44px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+              datasetMode === 'atual'
+                ? 'bg-white/15 text-white'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            Resultados {currentOverview?.activeSeason ?? 2026}
           </button>
           <button
             type="button"
             aria-pressed={isHistoricalMode}
             onClick={() => setDatasetMode('historico')}
-            className={`min-h-[40px] flex-1 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
+            className={`min-h-[44px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
               isHistoricalMode
                 ? 'bg-white/15 text-white'
                 : 'text-zinc-400 hover:text-white'
             }`}
           >
-            Arquivo histórico (2024)
+            Arquivo 2024
           </button>
         </div>
         <span className="text-xs text-zinc-400">
-          {isHistoricalMode
-            ? 'Fonte separada: API-Football (temporadas históricas 2022–2024)'
-            : `Fonte atual: API Dados Futebol (Plano Gratuito · ${currentSeasonLabel})`}
+          {selectedMatchId2027
+            ? 'Visualizando detalhes da partida 2027'
+            : isAgenda2027Mode
+              ? 'Base oficial primária: FPF, São Paulo FC e CBF (2027)'
+              : isCompetitions2027Mode
+                ? 'Acompanhamento de Copinha, Paulistão e Brasileirão 2027 via BFF'
+                : isHistoricalMode
+                  ? 'Fonte separada: API-Football (temporadas históricas 2022–2024)'
+                  : `Fonte encerrada: API Dados Futebol (Plano Gratuito · ${currentSeasonLabel})`}
         </span>
       </div>
 
-      {overview?.planLimitationNote && (
-        <p className="rounded-2xl border border-white/10 bg-[#121216] px-4 py-3 text-xs leading-relaxed text-zinc-400">
-          <span className="font-semibold text-zinc-200">
-            {isHistoricalSeason
-              ? `Dados históricos · Temporada ${overview.activeSeason}:`
-              : `Escopo gratuito · Temporada ${activeSeasonLabel}:`}
-          </span>{' '}
-          {overview.planLimitationNote}
-        </p>
-      )}
+      {selectedMatchId2027 ? (
+        <MatchDetail2027View
+          matchId={selectedMatchId2027}
+          onClose={() => setSelectedMatchId2027(null)}
+        />
+      ) : isAgenda2027Mode ? (
+        <Agenda2027Section
+          agenda={agenda2027}
+          isLoading={isLoadingAgenda2027}
+          error={agenda2027Error}
+          onRetry={() => void refreshAgenda2027(true)}
+          onSelectMatch={(matchId) => setSelectedMatchId2027(matchId)}
+        />
+      ) : isCompetitions2027Mode ? (
+        <Competitions2027Hub onSelectMatch={(matchId) => setSelectedMatchId2027(matchId)} />
+      ) : (
+        <>
+          {overview?.planLimitationNote && (
+            <p className="rounded-2xl border border-white/10 bg-[#121216] px-4 py-3 text-xs leading-relaxed text-zinc-400">
+              <span className="font-semibold text-zinc-200">
+                {isHistoricalSeason
+                  ? `Dados históricos · Temporada ${overview.activeSeason}:`
+                  : `Escopo gratuito · Temporada ${activeSeasonLabel}:`}
+              </span>{' '}
+              {overview.planLimitationNote}
+            </p>
+          )}
 
       {/* Primary View Tabs */}
       <div className="space-y-4">
@@ -468,16 +544,16 @@ export function JogosModule({ syncState }: JogosModuleProps) {
                     {/* Teams & Scoreboard */}
                     <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 py-5 text-center">
                       <div className="flex flex-col items-center gap-2">
-                        {homeIsSpfc ? (
-                          <SpfcCrest size={36} />
-                        ) : (
-                          <div
-                            aria-hidden="true"
-                            className="flex h-[36px] w-[36px] items-center justify-center rounded-full border border-white/15 bg-white/[0.04] font-mono text-[11px] font-medium text-zinc-300"
-                          >
-                            {getTeamMonogram(match.homeTeamName)}
-                          </div>
-                        )}
+                        <ClubCrest
+                          name={homeIsSpfc ? 'São Paulo' : match.homeTeamName}
+                          dadosFutebolId={isHistoricalMode ? null : match.homeTeamId}
+                          apiFootballId={isHistoricalMode ? match.homeTeamId : null}
+                          abbr={match.homeTeamAbbr}
+                          crestUrl={match.homeTeamCrestUrl}
+                          competitionContext={match.leagueName}
+                          isSpfc={homeIsSpfc}
+                          size={36}
+                        />
                         <span
                           className={`text-sm leading-snug ${
                             homeIsSpfc ? 'font-semibold text-white' : 'font-medium text-zinc-300'
@@ -517,16 +593,16 @@ export function JogosModule({ syncState }: JogosModuleProps) {
                       </div>
 
                       <div className="flex flex-col items-center gap-2">
-                        {awayIsSpfc ? (
-                          <SpfcCrest size={36} />
-                        ) : (
-                          <div
-                            aria-hidden="true"
-                            className="flex h-[36px] w-[36px] items-center justify-center rounded-full border border-white/15 bg-white/[0.04] font-mono text-[11px] font-medium text-zinc-300"
-                          >
-                            {getTeamMonogram(match.awayTeamName)}
-                          </div>
-                        )}
+                        <ClubCrest
+                          name={awayIsSpfc ? 'São Paulo' : match.awayTeamName}
+                          dadosFutebolId={isHistoricalMode ? null : match.awayTeamId}
+                          apiFootballId={isHistoricalMode ? match.awayTeamId : null}
+                          abbr={match.awayTeamAbbr}
+                          crestUrl={match.awayTeamCrestUrl}
+                          competitionContext={match.leagueName}
+                          isSpfc={awayIsSpfc}
+                          size={36}
+                        />
                         <span
                           className={`text-sm leading-snug ${
                             awayIsSpfc ? 'font-semibold text-white' : 'font-medium text-zinc-300'
@@ -575,6 +651,8 @@ export function JogosModule({ syncState }: JogosModuleProps) {
             )}
           </section>
         )}
+        </>
+      )}
     </div>
   );
 }

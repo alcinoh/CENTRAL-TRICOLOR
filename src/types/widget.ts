@@ -1,3 +1,8 @@
+import type {
+  AgendaBroadcastDistribution,
+  AgendaConfirmationLevel,
+  AgendaSquadCategory,
+} from './agenda';
 import type { ModuleId } from './modules';
 
 export type GlanceWidgetSize = '2x2' | '4x2' | '4x4';
@@ -38,6 +43,9 @@ export interface GlanceSnapshotPayload {
     scoreLabel: string | null;
     venueLabel: string | null;
     broadcastLabel: string | null;
+    confirmationLevel?: AgendaConfirmationLevel | null;
+    squadCategory?: AgendaSquadCategory | null;
+    sourceLabel?: string | null;
   };
   liveMatch: {
     isActive: boolean;
@@ -85,6 +93,11 @@ export interface WidgetMatchSummary {
   venueLabel: string | null;
   statusLabel: string | null;
   isSpfcHome: boolean | null;
+  confirmationLevel?: AgendaConfirmationLevel;
+  squadCategory?: AgendaSquadCategory;
+  broadcastLabel?: string | null;
+  broadcastDistribution?: AgendaBroadcastDistribution | null;
+  sourceLabel?: string | null;
 }
 
 export interface WidgetNewsItem {
@@ -149,10 +162,19 @@ export interface GlanceSnapshotPayloadV2 {
   headlineNews: WidgetNewsItem | null;
   secondaryNews: WidgetNewsItem[];
   featuredVideo: WidgetVideoHighlight | null;
+  agenda2027Summary?: {
+    nextConfirmedMatch: WidgetMatchSummary | null;
+    nextProfessionalMatch: WidgetMatchSummary | null;
+    nextSub20Match: WidgetMatchSummary | null;
+    confirmedCount: number;
+    partialCount: number;
+    competitionsCount: number;
+  };
   sources: {
     sports: WidgetSourceState;
     news: WidgetSourceState;
     videos: WidgetSourceState;
+    agenda2027?: WidgetSourceState;
   };
   meta: {
     fromCache: boolean;
